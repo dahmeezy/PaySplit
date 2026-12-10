@@ -1,0 +1,9 @@
+[project]
+name = "paysplit"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi[standard]>=0.166.0",
+    "psycopg>=3.3.10",
+    "python-dotenv>=1.2.4",
+]
