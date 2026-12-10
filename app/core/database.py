@@ -10,10 +10,10 @@ def check_db_connection() -> bool:
         return False
     try:
        with psycopg.connect(DATABASE_URL,connect_timeout=3) as conn:  
-           with conn.cursor() as cur:
+        with conn.cursor() as cur:
                cur.execute("SELECT 1;") 
                return cur.fetchone()==(1,)
-    except Exception:  
-        logger.error("Something went wrong")
+    except Exception as e:  
+        logging.error(f"{type(e).__name__}: {e}")
         return False
     

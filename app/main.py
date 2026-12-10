@@ -7,7 +7,7 @@ app = FastAPI()
 @app.get("/health", summary="Checks the server")
 def health():
     if not check_db_connection():
-        raise JSONResponse(
+        return JSONResponse(
             status_code = status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"status":"error", "database": "unreachable"},
         )
