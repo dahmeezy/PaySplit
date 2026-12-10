@@ -1,8 +1,9 @@
 import logging
 from fastapi import FastAPI, status
-from app.core.database import check_db_connection
-
 from fastapi.responses import JSONResponse
+
+from app.core.database import check_db_connection
+from app.modules.auth.router import router as auth_router
 
 logging.basicConfig(
     level=logging.INFO,
