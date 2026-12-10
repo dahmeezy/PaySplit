@@ -1,20 +1,19 @@
 import psycopg
-import os
-from dotenv import load_dotenv
+from app.core.config import DATABASE_URL
+import logging
 
-# load variable from .env file
-load_dotenv()
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.ERROR)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
 def check_db_connection() -> bool:
     if not DATABASE_URL:
         return False
     try:
-       with psycopg.connect(DATABASE_URL,connect_timeout=3) as conn:
+       with psycopg.connect(DATABASE_URL,connect_timeout=3) as conn:  
            with conn.cursor() as cur:
                cur.execute("SELECT 1;") 
                return cur.fetchone()==(1,)
-    except Exception as e:
-        print(f"Database error:{e}")
+    except Exception:  
+        logger.error("Something went wrong")
         return False
     
