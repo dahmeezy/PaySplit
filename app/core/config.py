@@ -24,3 +24,7 @@ DOJAH_BASE_URL = os.getenv("DOJAH_BASE_URL") or "https://sandbox.dojah.io"
 # Tiered limits: until KYC is approved, a split can put at most this much
 # (in kobo) into wallets, and nothing can be paid out to beneficiaries.
 UNVERIFIED_SPLIT_LIMIT = int(os.getenv("UNVERIFIED_SPLIT_LIMIT") or 5_000_000)  # 50,000 naira
+
+# Shared secret for POST /scheduler/run (sent by the GitHub Actions cron).
+# Empty means the endpoint is switched off.
+SCHEDULER_TOKEN = os.getenv("SCHEDULER_TOKEN") or ""

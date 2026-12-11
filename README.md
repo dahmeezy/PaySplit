@@ -52,6 +52,7 @@ cp .env.example .env
 | `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` | Dojah **sandbox** keys (Dojah dashboard > Developers > Configuration) |
 | `DOJAH_BASE_URL` | Default `https://sandbox.dojah.io` |
 | `UNVERIFIED_SPLIT_LIMIT` | Most a split can allocate (kobo) before KYC is approved. Default 5000000 (50,000 naira) |
+| `SCHEDULER_TOKEN` | Long random secret for `POST /splits/scheduler/run`. Empty = scheduler off |
 | `DEBUG`        | Set to `true` only locally: logs password reset tokens, since email is not wired up yet |
 
 `.env` is ignored by Git. Never commit real credentials.
@@ -97,6 +98,7 @@ endpoints need a `Bearer` token from `/auth/login`. Money is always in kobo
 | POST | `/splits/run-now` | Split the oldest salary not yet split (or a given `pay_in_id`) |
 | GET | `/splits` | My split runs, newest first |
 | GET | `/splits/{id}` | One split run with each rule's result |
+| POST | `/splits/scheduler/run` | Scheduled job (cron only). Needs the `X-Scheduler-Token` header |
 | GET | `/kyc` | My verification status, next step and limits |
 | GET | `/balances` | Salary account, wallets, and payouts still in progress |
 | GET | `/transactions` | History, newest first. `page`, `page_size` (max 100), `type` (`salary_received` or `split_allocation`) |
@@ -160,6 +162,14 @@ is rejected.
 All of these read the ledger directly, so balances, history, receipts and
 statements always agree. Balances are never stored; they are the sum of
 ledger entries.
+
+## Scheduler
+
+`.github/workflows/scheduler.yml` calls `POST /splits/scheduler/run` every
+hour. It splits any salary pay-in still waiting, for example one that arrived
+before the user had rules, so a missed run is picked up on the next one. It is
+safe to run any number of times, because a pay-in can only be split once.
+Set the repository secrets `PAYSPLIT_URL` and `SCHEDULER_TOKEN` on GitHub.
 
 ## How the split works
 

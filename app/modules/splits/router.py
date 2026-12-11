@@ -1,10 +1,13 @@
+import hmac
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel
 
+from app.core.config import SCHEDULER_TOKEN
 from app.core.database import get_connection
 from app.modules.auth.deps import get_current_user
+from app.modules.splits.scheduler import split_waiting_pay_ins
 from app.modules.splits.service import SplitRunError, oldest_unsplit_pay_in, run_split
 
 router = APIRouter(prefix="/splits", tags=["splits"])
@@ -89,3 +92,12 @@ def list_runs(user: dict = Depends(get_current_user)):
 def get_run(run_id: UUID, user: dict = Depends(get_current_user)):
     with get_connection() as conn:
         return _get_run(conn, run_id, user["id"])
+
+
+@router.post("/scheduler/run", summary="Run the scheduled jobs (called by cron)")
+def scheduler_run(x_scheduler_token: str = Header(default="")):
+    if not SCHEDULER_TOKEN:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Scheduler is not configured")
+    if not hmac.compare_digest(x_scheduler_token.encode(), SCHEDULER_TOKEN.encode()):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid scheduler token")
+    return {"splits": split_waiting_pay_ins()}

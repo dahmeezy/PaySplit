@@ -1,0 +1,20 @@
+# Calls the PaySplit scheduler every hour. It splits any salary pay-in that
+# is still waiting (for example, one that arrived before the user had rules).
+# Repository secrets needed: PAYSPLIT_URL (e.g. https://your-app.up.railway.app)
+# and SCHEDULER_TOKEN (same value as the app's SCHEDULER_TOKEN).
+name: scheduler
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the scheduler endpoint
+        run: |
+          curl --fail --silent --show-error -X POST \
+            "${{ secrets.PAYSPLIT_URL }}/splits/scheduler/run" \
+            -H "X-Scheduler-Token: ${{ secrets.SCHEDULER_TOKEN }}"
