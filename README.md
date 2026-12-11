@@ -57,6 +57,7 @@ cp .env.example .env
 | `MAILTRAP_SMTP_USER`, `MAILTRAP_SMTP_PASSWORD` | Mailtrap **email sandbox** SMTP credentials (Sandboxes > your sandbox > Integration > SMTP). Empty = emails skipped |
 | `MAILTRAP_SMTP_HOST`, `MAILTRAP_SMTP_PORT` | Default `sandbox.smtp.mailtrap.io` and `2525` |
 | `EMAIL_FROM` | Default `PaySplit <no-reply@paysplit.test>` |
+| `MAILTRAP_API_TOKEN`, `MAILTRAP_INBOX_ID` | Mailtrap sandbox **HTTPS API** (Settings > API Tokens; the inbox ID is the number in the sandbox URL). When set, used instead of SMTP. Needed on Railway |
 | `DEBUG`        | Set to `true` only locally: logs password reset tokens, since the reset email is not wired up yet |
 
 `.env` is ignored by Git. Never commit real credentials.
@@ -183,7 +184,10 @@ uv run python scripts/send_test_transfer_event.py REFERENCE success   # or faile
 
 A completed split, a failed transfer and a verification result each create a
 notification (`GET /notifications`) and an email, sent over SMTP to the
-Mailtrap email sandbox (`app/notifications/email.py`). Notifications are sent
+Mailtrap email sandbox (`app/notifications/email.py`), through Mailtrap's
+HTTPS API when `MAILTRAP_API_TOKEN` and `MAILTRAP_INBOX_ID` are set, otherwise
+over SMTP. The deployed app uses the API because Railway blocks outgoing SMTP
+on its free plans. Notifications are sent
 after the money transaction commits, and a failed email is logged and never
 undoes or blocks a payment.
 

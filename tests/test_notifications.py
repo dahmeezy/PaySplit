@@ -1,5 +1,7 @@
 import contextlib
+import json
 import smtplib
+import urllib.error
 import uuid
 
 import psycopg
@@ -20,12 +22,14 @@ def test_naira_formatting():
 
 def test_email_is_skipped_when_not_configured(monkeypatch):
     monkeypatch.setattr(email, "MAILTRAP_SMTP_USER", "")
+    monkeypatch.setattr(email, "MAILTRAP_API_TOKEN", "")
     assert email.send_email("a@example.com", "s", "b") is False
 
 
 def test_email_failure_never_raises(monkeypatch):
     monkeypatch.setattr(email, "MAILTRAP_SMTP_USER", "user")
     monkeypatch.setattr(email, "MAILTRAP_SMTP_PASSWORD", "pass")
+    monkeypatch.setattr(email, "MAILTRAP_API_TOKEN", "")
 
     def broken_smtp(*args, **kwargs):
         raise smtplib.SMTPConnectError(421, "down")
@@ -95,6 +99,7 @@ def test_notification_failure_is_swallowed(monkeypatch, sent_emails):
 def test_email_waits_and_retries_when_rate_limited(monkeypatch):
     monkeypatch.setattr(email, "MAILTRAP_SMTP_USER", "user")
     monkeypatch.setattr(email, "MAILTRAP_SMTP_PASSWORD", "pass")
+    monkeypatch.setattr(email, "MAILTRAP_API_TOKEN", "")
     monkeypatch.setattr(email.time, "sleep", lambda seconds: None)
     attempts = []
 
@@ -121,3 +126,52 @@ def test_email_waits_and_retries_when_rate_limited(monkeypatch):
     monkeypatch.setattr(email.smtplib, "SMTP", FakeSMTP)
     assert email.send_email("a@example.com", "s", "b") is True
     assert len(attempts) == 2
+
+
+class FakeResponse:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """Use the HTTPS API path; record each request and answer with the queued status codes."""
+    monkeypatch.setattr(email, "MAILTRAP_API_TOKEN", "token")
+    monkeypatch.setattr(email, "MAILTRAP_INBOX_ID", "123")
+    monkeypatch.setattr(email.time, "sleep", lambda seconds: None)
+    calls = {"requests": [], "answers": []}
+
+    def fake_urlopen(request, timeout):
+        calls["requests"].append(request)
+        code = calls["answers"].pop(0) if calls["answers"] else 200
+        if code != 200:
+            raise urllib.error.HTTPError(request.full_url, code, "error", {}, None)
+        return FakeResponse()
+
+    monkeypatch.setattr(email.urllib.request, "urlopen", fake_urlopen)
+    return calls
+
+
+def test_api_sends_to_the_sandbox_inbox(api):
+    assert email.send_email("a@example.com", "Hello", "Body") is True
+    request = api["requests"][0]
+    assert request.full_url == "https://sandbox.api.mailtrap.io/api/send/123"
+    payload = json.loads(request.data)
+    assert payload["to"] == [{"email": "a@example.com"}]
+    assert payload["subject"] == "Hello" and payload["text"] == "Body"
+    assert payload["from"]["email"] == "no-reply@paysplit.test"
+
+
+def test_api_retries_when_rate_limited(api):
+    api["answers"] = [429, 200]
+    assert email.send_email("a@example.com", "s", "b") is True
+    assert len(api["requests"]) == 2
+
+
+def test_api_error_returns_false(api):
+    api["answers"] = [401]
+    assert email.send_email("a@example.com", "s", "b") is False
+    assert len(api["requests"]) == 1

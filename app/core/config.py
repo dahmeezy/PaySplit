@@ -36,6 +36,12 @@ MAILTRAP_SMTP_PORT = int(os.getenv("MAILTRAP_SMTP_PORT") or 2525)
 MAILTRAP_SMTP_USER = os.getenv("MAILTRAP_SMTP_USER") or ""
 MAILTRAP_SMTP_PASSWORD = os.getenv("MAILTRAP_SMTP_PASSWORD") or ""
 EMAIL_FROM = os.getenv("EMAIL_FROM") or "PaySplit <no-reply@paysplit.test>"
+# Mailtrap sandbox HTTPS API. When both are set, emails go through it instead of
+# SMTP (Railway blocks outgoing SMTP on its free plans). Token: Mailtrap >
+# Settings > API Tokens. Inbox ID: the number in your sandbox's URL.
+MAILTRAP_API_TOKEN = os.getenv("MAILTRAP_API_TOKEN") or ""
+MAILTRAP_INBOX_ID = os.getenv("MAILTRAP_INBOX_ID") or ""
+MAILTRAP_API_URL = os.getenv("MAILTRAP_API_URL") or "https://sandbox.api.mailtrap.io"
 
 # Paystack test mode has no money to send and our test business cannot create
 # transfer recipients. When true, transfers are not sent to Paystack: they stay
