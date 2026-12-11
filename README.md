@@ -1,325 +1,283 @@
 # PaySplit API
 
-Backend for PaySplit, a fintech app that automatically splits a user's
-incoming salary into savings and transfers to other people, based on rules
-the user defines. Built as the Talent Nation backend assessment.
+### Your salary, split the moment it lands.
 
-## Live API
+**PaySplit routes a user's incoming salary into savings and payments to other people, automatically, every pay cycle, using rules the user sets.** This repository is the backend: a secure, documented REST API and the engine behind it, built to be consumed by separate web and mobile apps.
 
-- **Base URL:** https://paysplitapp.up.railway.app
-- **Interactive docs:** https://paysplitapp.up.railway.app/docs
-- **OpenAPI specification:** [`docs/openapi.json`](docs/openapi.json)
-- **Postman collection:** [`docs/PaySplit.postman_collection.json`](docs/PaySplit.postman_collection.json).
-  Import it, set the `paystackSecret` collection variable to your Paystack
-  **test** secret key (used only to sign the simulated webhooks), then run the
-  folders top to bottom.
-- **Tool choice:** [`docs/tool-choice.md`](docs/tool-choice.md)
+**Money is handled like money.** Every movement is a double-entry ledger record, amounts are whole kobo, a salary can never be split twice and a beneficiary can never be paid twice.
 
-## Approach
+[![Live API](https://img.shields.io/badge/live-paysplitapp.up.railway.app-2ea44f)](https://paysplitapp.up.railway.app/docs)
+[![Payments: Paystack](https://img.shields.io/badge/payments-Paystack%20test%20mode-0BA4DB)](#how-paystack-is-used)
+[![KYC: Dojah](https://img.shields.io/badge/KYC-Dojah%20sandbox-6C3BD1)](#how-verification-kyc-works)
+[![Email: Mailtrap](https://img.shields.io/badge/email-Mailtrap%20sandbox-22D172)](#notifications-and-emails)
+[![Tests](https://img.shields.io/badge/tests-81%20passing-2ea44f)](#tests)
 
-- **Ledger first.** Every money movement is a double-entry ledger
-  transaction whose entries add up to zero, posted only by
-  `app/ledger/service.py`. Ledger rows are append-only (a database trigger
-  refuses updates and deletes), every transaction has a unique reference so
-  a retry cannot post twice, and balances are always computed from entries.
-  Amounts are integer kobo, so nothing is lost to rounding.
-- **A pure split engine.** `app/engine/split.py` takes the income and the
-  rules and returns what each rule gets, with no database or HTTP. Rules run
-  by priority; percentages use the original salary, rounded down; a rule
-  that cannot be afforded is skipped with a reason and the next one runs.
-- **Idempotent at every edge.** A pay-in is recorded once per Paystack
-  reference, a salary can be split once (`UNIQUE(pay_in_id)`), a split line
-  creates one transfer with one Paystack reference, and webhooks finish a
-  transfer exactly once.
-- **Providers behind adapters.** Paystack, Dojah and Mailtrap are each
-  called from one module that turns their answers into PaySplit's own terms.
-- **Security.** Every query on user data filters by the logged-in user,
-  webhooks are signature-checked, the scheduler needs a secret token, inputs
-  are validated, account numbers are masked, and BVN/NIN, tokens and
-  passwords are never stored in plain text or logged.
+![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![uv](https://img.shields.io/badge/uv-DE5FE9?logo=uv&logoColor=white)
+![Railway](https://img.shields.io/badge/Railway-0B0D0E?logo=railway&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
 
-## Tech stack
+**[What it is](#what-it-is)** · **[Try it](#try-it)** · **[Paystack](#how-paystack-is-used)** · **[KYC](#how-verification-kyc-works)** · **[How it works](#how-it-works)** · **[Money safety](#how-the-money-stays-correct)** · **[Endpoints](#endpoints)** · **[Run it](#run-it-locally)** · **[Known gaps](#known-gaps)**
 
-- Python 3.14+, FastAPI, PostgreSQL via psycopg (raw SQL), uv, pytest
-- Sandboxes: Paystack (payments), Dojah (KYC), Mailtrap (email)
-- Hosting: Railway; scheduler: GitHub Actions cron
+---
 
-## Setup
+## Latest
 
-### 1. Prerequisites
+- **2026-12-11** Live on Railway at [paysplitapp.up.railway.app](https://paysplitapp.up.railway.app/docs), with migrations applied automatically on every deploy.
+- **2026-12-11** Paystack transfers to beneficiaries, with idempotent references, webhook handling and automatic refunds on failure.
+- **2026-12-11** Email and in-app notifications for completed splits, failed transfers, verification results and password resets.
+- **2026-12-11** OpenAPI specification, a Postman collection that runs the whole flow, and a [tool-choice write-up](docs/tool-choice.md).
 
-- Python 3.14+
-- [uv](https://docs.astral.sh/uv/)
-- A running PostgreSQL database (local or hosted)
+## What it is
 
-### 2. Install dependencies
+1. **A salary collection account.** Each user gets their own account. A salary paid into it arrives as a signed Paystack event.
+2. **Rules the user controls.** Send a fixed amount or a percentage to a savings wallet or to a person (a beneficiary). Rules run by priority.
+3. **Automatic splitting.** When salary lands, it is split straight away. If it arrives before the user has rules, an hourly scheduler or the user's **Run now** picks it up later.
+4. **Real payouts.** Savings move inside PaySplit's ledger; money for people goes out as a Paystack transfer.
+5. **A record you can trust.** Balances, history, receipts and CSV statements all come from the same ledger, so they always agree.
 
-```bash
-uv sync
-```
+Nobody can send money to other people until their identity is verified (NIN or BVN plus a selfie, through Dojah). Unverified users can still save, up to a lower limit.
 
-### 3. Configure environment variables
+## Try it
 
-Copy the example file and fill in your own values:
+The API is live. The quickest way in is the interactive documentation or the Postman collection.
 
-```bash
-# Windows (PowerShell)
-copy .env.example .env
+| Where | What you get |
+| ----- | ------------ |
+| [`/docs`](https://paysplitapp.up.railway.app/docs) | Swagger UI: every endpoint, its inputs and outputs, and a **Try it out** button |
+| [`/health`](https://paysplitapp.up.railway.app/health) | `{"status": "ok", "database": "connected"}` when the API and database are up |
+| [`docs/openapi.json`](docs/openapi.json) | The OpenAPI 3.1 specification, for generating clients |
+| [`docs/PaySplit.postman_collection.json`](docs/PaySplit.postman_collection.json) | 28 requests in 9 folders that run the full flow in order |
 
-# macOS / Linux
-cp .env.example .env
-```
+**Postman in three steps.** Import the collection. In the collection's **Variables**, set `paystackSecret` to your Paystack **test** secret key (it only signs the simulated Paystack events) and `email` to a new address. Then run the folders from top to bottom: each request saves the token and ids the next one needs.
 
-| Variable       | Description                                   |
-| -------------- | --------------------------------------------- |
-| `DATABASE_URL` | PostgreSQL connection string for your database |
-| `SECRET_KEY`   | Secret used to sign login tokens (required) |
-| `ALGORITHM`    | JWT signing algorithm (default `HS256`) |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Login token lifetime in minutes (default 60) |
-| `PAYSTACK_SECRET_KEY` | Paystack **test** secret key (`sk_test_...`). Also checks webhook signatures |
-| `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` | Dojah **sandbox** keys (Dojah dashboard > Developers > Configuration) |
-| `DOJAH_BASE_URL` | Default `https://sandbox.dojah.io` |
-| `UNVERIFIED_SPLIT_LIMIT` | Most a split can allocate (kobo) before KYC is approved. Default 5000000 (50,000 naira) |
-| `SCHEDULER_TOKEN` | Long random secret for `POST /splits/scheduler/run`. Empty = scheduler off |
-| `PAYSTACK_TRANSFERS_SIMULATED` | `true` = do not call Paystack for transfers; finish them with `scripts/send_test_transfer_event.py`. Default `false` |
-| `MAILTRAP_SMTP_USER`, `MAILTRAP_SMTP_PASSWORD` | Mailtrap **email sandbox** SMTP credentials (Sandboxes > your sandbox > Integration > SMTP). Empty = emails skipped |
-| `MAILTRAP_SMTP_HOST`, `MAILTRAP_SMTP_PORT` | Default `sandbox.smtp.mailtrap.io` and `2525` |
-| `EMAIL_FROM` | Default `PaySplit <no-reply@paysplit.test>` |
-| `MAILTRAP_API_TOKEN`, `MAILTRAP_INBOX_ID` | Mailtrap sandbox **HTTPS API** (Settings > API Tokens; the inbox ID is the number in the sandbox URL). When set, used instead of SMTP. Needed on Railway |
-| `DEBUG`        | Set to `true` only locally: also logs password reset tokens. Never on a deployed app |
+**The flow it walks through:** sign up and log in, verify identity with the Dojah sandbox test NIN `70123456789`, create a salary account, a savings wallet and a beneficiary, add two rules, preview the split, receive a 100,000 naira salary, watch it split automatically, complete the transfer, then check balances, history, a receipt, a CSV statement and the notifications.
 
-`.env` is ignored by Git. Never commit real credentials.
+## How Paystack is used
 
-### 4. Create the database tables
+| Paystack feature | What it does in PaySplit | Code |
+| ---------------- | ------------------------ | ---- |
+| Webhook signatures (HMAC-SHA512) | Every event is checked against `x-paystack-signature` before anything happens; a bad signature gets 401 | [`app/modules/salary/service.py`](app/modules/salary/service.py) |
+| `charge.success` event | A salary paid into a user's collection account. Recorded once per Paystack reference, then split | [`app/modules/salary/router.py`](app/modules/salary/router.py) |
+| Transfer recipients and `POST /transfer` | Pays a beneficiary. Our reference is sent as Paystack's idempotency key | [`app/payments/paystack.py`](app/payments/paystack.py) |
+| `GET /transfer/verify/{reference}` | When a transfer's outcome is unknown (timeout), we ask Paystack instead of sending again | [`app/modules/transfers/service.py`](app/modules/transfers/service.py) |
+| `transfer.success` / `transfer.failed` / `transfer.reversed` | Finish a transfer exactly once; a failure is refunded to the salary account | [`app/modules/transfers/service.py`](app/modules/transfers/service.py) |
 
-On a new, empty database, run:
+All calls to Paystack go through one adapter, [`app/payments/paystack.py`](app/payments/paystack.py), which turns Paystack's answers into PaySplit's own states.
 
-```bash
-uv run python scripts/migrate.py
-```
+## How verification (KYC) works
 
-It applies the files in `migrations/` in number order and records each one,
-so running it again only applies new files (Railway runs it before every
-deploy). You can also run the files by hand in pgAdmin, in number order; in
-that case do not use the script on that database afterwards.
+| Step | What happens | Code |
+| ---- | ------------ | ---- |
+| `POST /kyc/verify` | Takes `nin` or `bvn`, the 11-digit number and a selfie. One Dojah request looks up the identity and matches the selfie to the ID photo | [`app/kyc/dojah.py`](app/kyc/dojah.py) |
+| Result | `approved` only if the identity exists **and** the face matches. Otherwise `rejected` with a reason, or `error` (provider down, nothing changes) | [`app/kyc/dojah.py`](app/kyc/dojah.py) |
+| Storage | Only the last 4 digits of the number are kept. The number and the selfie are never stored or logged | [`app/modules/kyc/service.py`](app/modules/kyc/service.py) |
+| Limits until approved | Rules that pay people are skipped (`kyc_required`) and transfers wait. Savings are capped at `UNVERIFIED_SPLIT_LIMIT` per split (default 50,000 naira); rules over it are skipped (`limit_exceeded`) | [`app/modules/splits/service.py`](app/modules/splits/service.py) |
 
-### 5. Run the server
-
-```bash
-uv run python -m fastapi dev app/main.py
-```
-
-The API runs at `http://127.0.0.1:8000`. Interactive docs are at
-`http://127.0.0.1:8000/docs`.
-
-## Endpoints
-
-All endpoints except `/health` and the auth signup, login and password
-endpoints need a `Bearer` token from `/auth/login`. Money is always in kobo
-(integers). Percentages are in basis points (100 = 1%).
-
-| Method | Path | Description |
-| ------ | ---- | ----------- |
-| GET | `/health` | 200 if the server and database are up, 503 if the database is unreachable |
-| POST | `/auth/signup` | Create an account |
-| POST | `/auth/login` | Get an access token |
-| GET | `/auth/me` | The logged-in user |
-| POST | `/auth/forgot-password` | Emails a reset token (valid 30 minutes, single use). Same answer whether or not the email is registered |
-| POST | `/auth/reset-password` | Set a new password with a reset token |
-| POST, GET | `/wallets` | Create or list wallets (with balances) |
-| GET, PUT, DELETE | `/wallets/{id}` | One wallet |
-| POST, GET | `/beneficiaries` | Create or list beneficiaries (account numbers masked) |
-| GET, PUT, DELETE | `/beneficiaries/{id}` | One beneficiary |
-| POST, GET | `/rules` | Create or list split rules (listed in run order) |
-| GET, PUT, DELETE | `/rules/{id}` | One split rule |
-| GET | `/rules/preview?income=` | Show how a salary would be split, without moving money |
-| POST | `/salary-account` | Create my salary account (returns the existing one if already created) |
-| GET | `/salary-account` | My salary account number and balance |
-| POST | `/webhooks/paystack` | Paystack events. No login, but the `x-paystack-signature` must be valid |
-| POST | `/splits/run-now` | Split the oldest salary not yet split (or a given `pay_in_id`) |
-| GET | `/splits` | My split runs, newest first |
-| GET | `/splits/{id}` | One split run with each rule's result |
-| POST | `/splits/scheduler/run` | Scheduled job (cron only). Needs the `X-Scheduler-Token` header |
-| GET | `/kyc` | My verification status, next step and limits |
-| GET | `/balances` | Salary account, wallets, and payouts still in progress |
-| GET | `/transactions` | History, newest first. `page`, `page_size` (max 100), `type` (`salary_received`, `split_allocation` or `transfer_refund`) |
-| GET | `/transactions/{reference}/receipt` | Receipt for one transaction |
-| GET | `/statements.csv?start=&end=` | CSV statement for a date range, with a net-change total |
-| POST | `/kyc/verify` | Verify my BVN or NIN with a selfie (Dojah) |
-| GET | `/transfers` | My payouts to beneficiaries and their status |
-| GET | `/notifications` | My notifications (also sent by email), newest first |
-
-## Salary pay-in
-
-Each user gets one salary account, kept in the ledger. Salary arrives as a
-Paystack `charge.success` webhook. The webhook:
-
-1. Rejects the request (401) unless the `x-paystack-signature` header is a
-   valid HMAC-SHA512 of the body made with `PAYSTACK_SECRET_KEY`.
-2. Finds the user by the receiving account number.
-3. Records the pay-in in the ledger, using the Paystack reference as the
-   ledger reference. The same event sent twice is recorded once.
-
-To send a test pay-in (the server must be running):
-
-```bash
-uv run python scripts/send_test_payin.py ACCOUNT_NUMBER AMOUNT_IN_KOBO [REFERENCE]
-```
-
-## Split execution
-
-- When a pay-in arrives and the user has rules, it is split automatically.
-  If the user has no rules yet, the salary waits and `POST /splits/run-now`
-  splits it later. Runs record whether they were `automatic` or `manual`.
-- Each pay-in can be split only once. The database enforces this with a
-  unique `pay_in_id` on `split_runs`, and the salary account row is locked
-  while a run is in progress.
-- Money moves only through the ledger, in one database transaction per run:
-  - wallet rules move money from the salary account to the wallet
-    (line status `successful`);
-  - beneficiary rules move money to a "payouts in transit" account (line
-    status `pending`) until the transfer to the beneficiary finishes.
-- Each line keeps a copy of its rule, so history stays correct if the rule
-  is later edited or deleted.
-
-## Transfers to beneficiaries (Paystack)
-
-After a split commits, each beneficiary line becomes one transfer, sent with
-Paystack's transfer API (`app/payments/paystack.py` is the only code that
-calls it). A transfer is `queued`, then `processing`, then `successful` or
-`failed`. A beneficiary is never paid twice:
-
-1. One split line can create only one transfer (unique in the database), with
-   one fixed reference. Paystack refuses a second transfer with the same
-   reference, so it works as the idempotency key.
-2. A transfer is marked `processing` (and committed) before Paystack is
-   called, and only `queued` transfers are ever sent.
-3. If Paystack times out or errors, the result is unknown, so the transfer is
-   not sent again. The scheduler later asks Paystack (verify by reference) and
-   only re-queues it if Paystack has never seen that reference.
-4. Paystack's `transfer.success`, `transfer.failed` and `transfer.reversed`
-   webhooks (signature checked) finish a transfer exactly once.
-
-Money: the split moved the amount into "payouts in transit". On success it
-leaves to the beneficiary; on failure it is refunded to the salary account
-and the user gets a "transfer failed" email. Transfers wait in `queued` while
-the user's KYC is not approved.
-
-**Sandbox limits.** Our Paystack test business has a balance of 0 and Paystack
-refuses to create transfer recipients ("Sorry, we can't make the transfer to
-this recipient at the moment"), even for accounts that resolve. With real
-calls, transfers therefore fail and are refunded, which shows the failure
-path. To show the success path, set `PAYSTACK_TRANSFERS_SIMULATED=true`:
-transfers then wait in `processing` and you play Paystack's webhook:
-
-```bash
-uv run python scripts/send_test_transfer_event.py REFERENCE success   # or failed
-```
+Sandbox test numbers: NIN `70123456789`, BVN `22222222222`. Any other number is rejected.
 
 ## Notifications and emails
 
-A completed split, a failed transfer and a verification result each create a
-notification (`GET /notifications`) and an email, sent over SMTP to the
-Mailtrap email sandbox (`app/notifications/email.py`), through Mailtrap's
-HTTPS API when `MAILTRAP_API_TOKEN` and `MAILTRAP_INBOX_ID` are set, otherwise
-over SMTP. The deployed app uses the API because Railway blocks outgoing SMTP
-on its free plans. Notifications are sent
-after the money transaction commits, and a failed email is logged and never
-undoes or blocks a payment.
+| Event | In-app (`GET /notifications`) | Email |
+| ----- | :---: | :---: |
+| A split completed | yes | yes |
+| A transfer failed (and was refunded) | yes | yes |
+| Verification result (approved or rejected) | yes | yes |
+| Password reset requested | no (the token must never be stored) | yes |
 
-## Verification (KYC) and limits
+Emails go to the **Mailtrap email sandbox**, so no real person is ever emailed. The deployed app uses Mailtrap's HTTPS API, because Railway blocks outgoing SMTP on its free plans; locally, SMTP works too. Emails are sent only after the money transaction has been saved, and a failed email is logged and never undoes a payment. Code: [`app/notifications/email.py`](app/notifications/email.py), [`app/modules/notifications/service.py`](app/modules/notifications/service.py).
 
-`POST /kyc/verify` takes `id_type` (`bvn` or `nin`), the 11-digit number and a
-selfie (base64 JPEG). One Dojah request checks the identity and matches the
-selfie to the ID photo. The user becomes `approved` only if both pass. Only
-the last 4 digits of the BVN/NIN are stored; the number and selfie are never
-logged. All Dojah code lives in `app/kyc/dojah.py`, which returns PaySplit's
-own result (`approved`, `rejected` or `error`).
+## How it works
 
-Until a user is approved (enforced in the backend, for splits and previews):
+```mermaid
+flowchart LR
+    subgraph Clients
+        W[Web / mobile app]
+        PM[Postman]
+    end
+    subgraph Providers
+        PS[Paystack<br/>test mode]
+        DJ[Dojah<br/>sandbox]
+        MT[Mailtrap<br/>sandbox]
+    end
+    GH[GitHub Actions<br/>hourly cron]
 
-- beneficiary rules are skipped with reason `kyc_required` (no payouts);
-- a split can put at most `UNVERIFIED_SPLIT_LIMIT` into wallets; rules that
-  would go over it are skipped with reason `limit_exceeded`.
+    subgraph Railway
+        API[PaySplit API<br/>FastAPI]
+        ENG[Split engine<br/>pure function]
+        LED[Ledger service<br/>double-entry]
+        DB[(PostgreSQL)]
+    end
 
-Sandbox test numbers: NIN `70123456789`, BVN `22222222222`. Any other number
-is rejected.
+    W -- Bearer token --> API
+    PM --> API
+    PS -- signed webhooks --> API
+    API -- transfers, verify --> PS
+    API -- NIN/BVN + selfie --> DJ
+    API -- emails --> MT
+    GH -- X-Scheduler-Token --> API
+    API --> ENG
+    API --> LED --> DB
+    API --> DB
+```
 
-## History, balances and statements
+- **Salary arrives.** Paystack's signed `charge.success` reaches `/webhooks/paystack`. The pay-in is saved in its own transaction first, so salary is never lost, then the split runs.
+- **The engine decides, the ledger moves.** The split engine works out what each rule gets, with no database or network access. The ledger service then posts each movement as balanced entries: savings go straight to the wallet; money for people waits in a "payouts in transit" account.
+- **Payouts go out after the split is saved.** Each payout becomes one Paystack transfer. Success moves the money out of transit; failure refunds it to the salary account and emails the user.
+- **The scheduler catches up.** Every hour GitHub Actions calls a token-protected endpoint that splits salaries still waiting, sends transfers that were held (for example, until KYC), and checks transfers stuck without an answer.
 
-All of these read the ledger directly, so balances, history, receipts and
-statements always agree. Balances are never stored; they are the sum of
-ledger entries.
+### How a split is decided
 
-## Scheduler
-
-`.github/workflows/scheduler.yml` calls `POST /splits/scheduler/run` every
-hour. It splits any salary pay-in still waiting, for example one that arrived
-before the user had rules, so a missed run is picked up on the next one. It is
-safe to run any number of times, because a pay-in can only be split once.
-It also sends transfers still queued and checks transfers stuck in
-`processing` with Paystack.
-Set the repository secrets `PAYSPLIT_URL` and `SCHEDULER_TOKEN` on GitHub.
-
-## How the split works
-
-- Each rule sends a **fixed amount** or a **percentage** to one wallet or
-  beneficiary. A wallet or beneficiary can have only one rule.
-- Rules run by **priority** (1 first, 10 last). Equal priorities run in the
-  order the rules were created.
-- Percentages are always worked out on the **original salary**, rounded down
-  to the nearest kobo.
-- If the money left cannot cover a rule in full, that rule is **skipped**
-  (`insufficient_funds`) and the next rule still runs. Nothing is part-paid.
+- Each rule sends a **fixed amount** or a **percentage** to one wallet or one beneficiary. A wallet or beneficiary can have only one rule.
+- Rules run by **priority**, 1 first and 10 last. Equal priorities run in the order the rules were created.
+- Percentages are worked out on the **original salary**, rounded down to the kobo, and are given in basis points (1000 = 10%).
+- If what is left cannot cover a rule in full, that rule is **skipped** (`insufficient_funds`) and the next rule still runs. Nothing is part-paid.
 - Whatever is left stays in the salary account.
-- The split status is `successful` (all rules paid), `partially_completed`
-  (some paid, some skipped or failed), `failed` (nothing paid) or `pending`
-  (waiting on a transfer).
+- The split's status is `successful` (everything paid), `partially_completed` (some paid, some skipped or failed), `failed` (nothing paid) or `pending` (waiting for a transfer).
 
-## Project structure
+Example: a 100,000 naira salary with "20,000 to Mum (priority 1)" and "10% to Savings (priority 2)" sends 20,000 to Mum, 10,000 to Savings, and leaves 70,000 in the salary account.
 
+## How the money stays correct
+
+| Guarantee | How it is enforced |
+| --------- | ------------------ |
+| Nothing is lost or created | Every ledger transaction's entries must add up to zero, checked before anything is written ([`app/ledger/service.py`](app/ledger/service.py)) |
+| No rounding errors | All money is integer kobo; percentages are integer basis points, rounded down |
+| A full audit trail | Ledger rows are append-only: a database trigger refuses any update or delete ([`migrations/002_ledger.sql`](migrations/002_ledger.sql)) |
+| Balances always reconcile | Balances are never stored; they are the sum of ledger entries |
+| No negative balances | Accounts are locked during posting and checked so they cannot go below zero |
+| A pay-in is recorded once | The Paystack reference is a unique ledger reference |
+| A salary is split once | `split_runs.pay_in_id` is `UNIQUE`, and the salary account is locked while a split runs |
+| A beneficiary is paid once | One transfer per split line (`UNIQUE`), one fixed Paystack reference, marked `processing` before Paystack is called, outcomes checked rather than resent, and webhooks finish a transfer only once |
+| History survives edits | Each split line keeps a copy of its rule |
+
+## Endpoints
+
+Every endpoint except `/health`, signup, login, the password endpoints and the Paystack webhook needs `Authorization: Bearer <token>` from `POST /auth/login`. Every query is limited to the logged-in user's own data.
+
+| Method | Path | What it does |
+| ------ | ---- | ------------ |
+| GET | `/health` | 200 when the API and database are up, 503 when the database is unreachable |
+| POST | `/auth/signup` | Create an account |
+| POST | `/auth/login` | Get an access token |
+| GET | `/auth/me` | The logged-in user |
+| POST | `/auth/forgot-password` | Emails a reset token (30 minutes, single use). Same answer whether or not the email is registered |
+| POST | `/auth/reset-password` | Set a new password with a reset token |
+| GET | `/kyc` | My verification status, next step and limits |
+| POST | `/kyc/verify` | Verify my NIN or BVN with a selfie (Dojah) |
+| POST, GET | `/salary-account` | Create (or return) my salary account; its number and balance |
+| POST, GET | `/wallets` | Create or list savings wallets, with balances |
+| GET, PUT, DELETE | `/wallets/{id}` | One wallet |
+| POST, GET | `/beneficiaries` | Create or list beneficiaries (account numbers masked) |
+| GET, PUT, DELETE | `/beneficiaries/{id}` | One beneficiary |
+| POST, GET | `/rules` | Create or list split rules, in run order |
+| GET, PUT, DELETE | `/rules/{id}` | One rule |
+| GET | `/rules/preview?income=` | How a salary would be split, without moving money |
+| POST | `/webhooks/paystack` | Paystack events. No login, but the signature must be valid |
+| POST | `/splits/run-now` | Split the oldest salary still waiting (or a given `pay_in_id`) |
+| GET | `/splits`, `/splits/{id}` | My splits, and one split with each rule's result |
+| GET | `/transfers` | My payouts to beneficiaries and their status |
+| GET | `/balances` | Salary account, wallets and payouts in progress |
+| GET | `/transactions` | History, newest first. `page`, `page_size` (max 100), `type` |
+| GET | `/transactions/{reference}/receipt` | Receipt for one transaction |
+| GET | `/statements.csv?start=&end=` | CSV statement for a date range, with a net-change total |
+| GET | `/notifications` | My notifications, newest first |
+| POST | `/splits/scheduler/run` | The hourly job. Needs the `X-Scheduler-Token` header |
+
+Full request and response shapes: [`/docs`](https://paysplitapp.up.railway.app/docs) or [`docs/openapi.json`](docs/openapi.json).
+
+### Repository layout
+
+| Path | What is there |
+| ---- | ------------- |
+| [`app/main.py`](app/main.py) | The FastAPI app and its routers |
+| [`app/engine/split.py`](app/engine/split.py) | The split engine: a pure function, no database or HTTP |
+| [`app/ledger/service.py`](app/ledger/service.py) | The only code that writes money rows (double-entry, append-only, idempotent) |
+| [`app/payments/paystack.py`](app/payments/paystack.py) | The only code that calls Paystack |
+| [`app/kyc/dojah.py`](app/kyc/dojah.py) | The only code that calls Dojah |
+| [`app/notifications/email.py`](app/notifications/email.py) | The only code that sends email |
+| [`app/modules/`](app/modules) | One folder per feature: auth, kyc, salary, wallets, beneficiaries, rules, splits, transfers, transactions, notifications |
+| [`app/core/`](app/core) | Settings, database connection, password hashing and login tokens |
+| [`migrations/`](migrations) | Plain SQL, numbered, applied in order |
+| [`scripts/`](scripts) | `migrate.py`, signed test events (`send_test_payin.py`, `send_test_transfer_event.py`), and the OpenAPI and Postman generators |
+| [`tests/`](tests) | pytest: engine, ledger, pay-ins, splits, transfers, KYC, emails, password reset |
+| [`docs/`](docs) | OpenAPI spec, Postman collection, [tool choice](docs/tool-choice.md) |
+| [`.github/workflows/`](.github/workflows) | The hourly scheduler and the commit-authorship check |
+
+## Run it locally
+
+You need Python 3.14, [uv](https://docs.astral.sh/uv/) and PostgreSQL 16 or newer.
+
+```bash
+# 1. Install dependencies
+uv sync
+
+# 2. Settings: copy the example and fill in your own values
+cp .env.example .env            # Windows PowerShell: copy .env.example .env
+
+# 3. Create the tables on an empty database (applies migrations/ in order)
+uv run python scripts/migrate.py
+
+# 4. Start the API at http://127.0.0.1:8000 (docs at /docs)
+uv run python -m fastapi dev app/main.py
+
+# 5. Send a signed test salary to a salary account (in a second terminal)
+uv run python scripts/send_test_payin.py ACCOUNT_NUMBER 10000000
+
+# 6. Finish a waiting transfer, as Paystack would (simulated mode)
+uv run python scripts/send_test_transfer_event.py TRANSFER_REFERENCE success
 ```
-app/
-  main.py              # app entry point and router registration
-  core/                # config, database connection, password hashing and JWT
-  engine/split.py      # the split engine: pure function, no database or HTTP
-  ledger/service.py    # the only code that writes money rows (double-entry)
-  kyc/dojah.py         # the only code that talks to Dojah
-  payments/paystack.py # the only code that calls the Paystack API
-  notifications/email.py  # the only code that sends email
-  modules/             # one folder per feature: auth, wallets, beneficiaries, rules, salary,
-                       # splits, kyc, transactions, transfers, notifications
-migrations/            # plain SQL files, run in order
-scripts/               # migrate.py, signed test events (send_test_payin.py,
-                       # send_test_transfer_event.py), export_openapi.py,
-                       # build_postman_collection.py
-docs/                  # openapi.json, Postman collection, tool-choice.md
-tests/                 # pytest for the engine, ledger, pay-ins, splits, KYC, transfers and emails
-```
 
-## Running tests
+**Settings** (`.env`; never commit it)
+
+| Key | What it is for |
+| --- | -------------- |
+| `DATABASE_URL` | PostgreSQL connection string. Required |
+| `SECRET_KEY` | Signs login tokens. Required; use a long random value |
+| `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | Token algorithm (default `HS256`) and lifetime (default 60) |
+| `PAYSTACK_SECRET_KEY` | Paystack **test** secret key. Also checks webhook signatures |
+| `PAYSTACK_TRANSFERS_SIMULATED` | `true`: transfers wait for a signed webhook instead of calling Paystack (see Known gaps) |
+| `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `DOJAH_BASE_URL` | Dojah sandbox keys; URL defaults to `https://sandbox.dojah.io` |
+| `UNVERIFIED_SPLIT_LIMIT` | Most an unverified user's split can save, in kobo (default 5000000) |
+| `MAILTRAP_API_TOKEN`, `MAILTRAP_INBOX_ID` | Mailtrap sandbox HTTPS API. When set, emails use it |
+| `MAILTRAP_SMTP_USER`, `MAILTRAP_SMTP_PASSWORD` | Mailtrap sandbox SMTP, used when no API token is set |
+| `EMAIL_FROM` | Sender address (default `PaySplit <no-reply@paysplit.test>`) |
+| `SCHEDULER_TOKEN` | Secret the hourly job must send. Empty turns the scheduler endpoint off |
+| `DEBUG` | `true` only on your own machine: also logs password reset tokens |
+
+A missing provider key never crashes the API: verification returns a clear error, emails are skipped and logged, and the scheduler endpoint answers 503.
+
+**Deploying.** The live API runs on Railway: PostgreSQL plus one service built from this repository, with `python scripts/migrate.py` as the pre-deploy command, `python -m fastapi run app/main.py --host 0.0.0.0 --port $PORT` as the start command and `/health` as the health check. The hourly scheduler is [`.github/workflows/scheduler.yml`](.github/workflows/scheduler.yml), which needs the repository secrets `PAYSPLIT_URL` and `SCHEDULER_TOKEN`.
+
+## Tests
 
 ```bash
 uv run pytest
 ```
 
-The ledger tests need `DATABASE_URL` to point at a database with the
-migrations applied. They roll back everything they write.
+81 tests cover the split engine's rules and statuses, the ledger's guarantees, signed pay-ins and duplicates, split execution and double-run protection, every transfer path (success, failure and refund, timeouts, duplicate references, unverified users, webhooks), KYC results and limits, history and statements, the scheduler, emails and password reset. Database tests need `DATABASE_URL` pointing at a migrated database, and roll back everything they write. Paystack, Dojah and email are replaced with fakes in tests, so the suite never calls a real provider.
 
 ## Known gaps
 
-- Split rules cannot be paused or resumed yet. Every saved rule is active.
-- Salary accounts are not real Paystack virtual accounts. Paystack replied
-  "Dedicated NUBAN is not available for your business" for our test account,
-  so the account number is generated by PaySplit and pay-ins are simulated
-  with `scripts/send_test_payin.py`, which signs events exactly as Paystack
-  does. Real Paystack events would use the same webhook unchanged.
-- Dojah's sandbox reports a selfie match for any image, so a failed selfie
-  cannot be shown in the demo (a wrong ID number is rejected). The code
-  rejects `match: false`, which is covered by unit tests.
-- Liveness uses Dojah's selfie-to-ID face match in the same request, not a
-  separate video liveness check.
-- Real Paystack test transfers cannot succeed on our test business (no
-  balance, recipients refused), so a successful payout is shown in simulated
-  mode with a signed webhook. Moving money into savings wallets happens in the
-  PaySplit ledger, not through Paystack.
+Honest notes on what the sandboxes could not do, and what was left out:
+
+- [ ] **Real Paystack virtual accounts.** Paystack answered "Dedicated NUBAN is not available for your business" for our test business, so each salary account is an internal ledger account with a generated number. Pay-ins use the same signed `charge.success` webhook a real virtual account would send.
+- [ ] **Successful real test transfers.** Our Paystack test business has no balance and recipient creation is refused, so real calls fail and are refunded (which shows the failure path). The live demo uses `PAYSTACK_TRANSFERS_SIMULATED=true` and a signed `transfer.success` event to show the success path.
+- [ ] **A failed selfie in the demo.** Dojah's sandbox matches any selfie, so only a wrong ID number can be shown being rejected. A failed match is rejected in code and covered by tests.
+- [ ] **Video liveness.** Liveness is Dojah's selfie-to-ID face match, not a separate video check.
+- [ ] **Pausing rules.** Every saved rule is active; rules cannot be paused or resumed yet.
+- [ ] **Savings through Paystack.** Money moved to savings wallets stays in PaySplit's ledger rather than a separate Paystack balance.
+
+## Security
+
+Every query on user data is filtered by the logged-in user. Webhooks are signature-checked, the scheduler needs its own secret, inputs are validated, account numbers are masked in responses, passwords are hashed with Argon2, reset tokens and BVN/NIN are never stored in plain text, and tokens, passwords, ID numbers and account numbers are never logged. Secrets live only in environment variables; `.env` is ignored by Git. To report a vulnerability, contact the author privately rather than opening a public issue.
+
+## Copyright
+
+© 2026 dahmeezy. All rights reserved. This code is published for review as part of the Talent Nation backend assessment. No permission is granted to copy, modify or redistribute it without the author's written consent.
+
+---
+
+Built by [dahmeezy](https://github.com/dahmeezy) for the Talent Nation PaySplit assessment.
