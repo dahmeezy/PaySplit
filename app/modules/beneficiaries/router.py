@@ -108,7 +108,7 @@ def delete_beneficiary(beneficiary_id: UUID, user: dict = Depends(get_current_us
                     detail="Beneficiary is used by a split rule",
                 )
             cur.execute(
-                "UPDATE beneficiaries SET deleted_at = now() WHERE id = %s",
-                (beneficiary_id,),
+                "UPDATE beneficiaries SET deleted_at = now() WHERE id = %s AND user_id = %s",
+                (beneficiary_id, user["id"]),
             )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

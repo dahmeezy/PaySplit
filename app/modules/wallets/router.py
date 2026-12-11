@@ -102,5 +102,8 @@ def delete_wallet(wallet_id: UUID, user: dict = Depends(get_current_user)):
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Wallet is used by a split rule",
                 )
-            cur.execute("UPDATE wallets SET deleted_at = now() WHERE id = %s", (wallet_id,))
+            cur.execute(
+                "UPDATE wallets SET deleted_at = now() WHERE id = %s AND user_id = %s",
+                (wallet_id, user["id"]),
+            )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
