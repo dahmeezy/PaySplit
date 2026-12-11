@@ -4,13 +4,14 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 import psycopg
-from fastapi import APIRouter,HTTPException, status, Depends
+from fastapi import APIRouter, BackgroundTasks, HTTPException, status, Depends
 from pydantic import BaseModel, EmailStr, Field
 from app.core.security import  hash_password, verify_password, create_access_token
 
 from app.modules.auth.deps import get_current_user
 
 from app.core.config import DATABASE_URL, DEBUG
+from app.notifications.email import send_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -67,8 +68,18 @@ def login(body:loginRequest):
 def me(current_user: dict = Depends(get_current_user)):
     return current_user
 
+def reset_email_body(token: str) -> str:
+    return (
+        "Someone asked to reset the password for your PaySplit account.\n\n"
+        f"Your reset token: {token}\n\n"
+        "Send it with your new password to POST /auth/reset-password. "
+        "It expires in 30 minutes and works once.\n"
+        "If you did not ask for this, ignore this email; your password has not changed."
+    )
+
+
 @router.post("/forgot-password")
-def forgot_password(body: ForgotPasswordRequest):
+def forgot_password(body: ForgotPasswordRequest, background: BackgroundTasks):
     with psycopg.connect(DATABASE_URL, connect_timeout=3) as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT id FROM users WHERE email = %s", (body.email,))
@@ -82,7 +93,11 @@ def forgot_password(body: ForgotPasswordRequest):
                     "VALUES (%s, %s, %s)",
                     (row[0], _hash_token(token), expires_at),
                 )
-                # No email sender yet, so the token is only shown in local debug mode.
+                # Sent after the response, so a registered email does not answer
+                # more slowly than an unknown one. Only the token's hash is stored.
+                background.add_task(
+                    send_email, body.email, "Reset your PaySplit password", reset_email_body(token)
+                )
                 if DEBUG:
                     logger.info("DEBUG password reset token: %s", token)
 

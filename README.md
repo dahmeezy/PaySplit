@@ -58,7 +58,7 @@ cp .env.example .env
 | `MAILTRAP_SMTP_HOST`, `MAILTRAP_SMTP_PORT` | Default `sandbox.smtp.mailtrap.io` and `2525` |
 | `EMAIL_FROM` | Default `PaySplit <no-reply@paysplit.test>` |
 | `MAILTRAP_API_TOKEN`, `MAILTRAP_INBOX_ID` | Mailtrap sandbox **HTTPS API** (Settings > API Tokens; the inbox ID is the number in the sandbox URL). When set, used instead of SMTP. Needed on Railway |
-| `DEBUG`        | Set to `true` only locally: logs password reset tokens, since the reset email is not wired up yet |
+| `DEBUG`        | Set to `true` only locally: also logs password reset tokens. Never on a deployed app |
 
 `.env` is ignored by Git. Never commit real credentials.
 
@@ -88,7 +88,7 @@ endpoints need a `Bearer` token from `/auth/login`. Money is always in kobo
 | POST | `/auth/signup` | Create an account |
 | POST | `/auth/login` | Get an access token |
 | GET | `/auth/me` | The logged-in user |
-| POST | `/auth/forgot-password` | Start a password reset |
+| POST | `/auth/forgot-password` | Emails a reset token (valid 30 minutes, single use). Same answer whether or not the email is registered |
 | POST | `/auth/reset-password` | Set a new password with a reset token |
 | POST, GET | `/wallets` | Create or list wallets (with balances) |
 | GET, PUT, DELETE | `/wallets/{id}` | One wallet |
@@ -284,5 +284,3 @@ migrations applied. They roll back everything they write.
   balance, recipients refused), so a successful payout is shown in simulated
   mode with a signed webhook. Moving money into savings wallets happens in the
   PaySplit ledger, not through Paystack.
-- The password reset email is not sent yet; the reset token is only logged
-  when `DEBUG=true`.
