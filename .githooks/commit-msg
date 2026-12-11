@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refuse any commit message that credits a co-author (for example an AI
+# assistant). The repository owner is the only author of every commit.
+# Enabled with: git config core.hooksPath .githooks
+if grep -qiE "^[[:space:]]*co-authored-by:" "$1"; then
+  echo "Commit refused: remove the Co-authored-by line. This repository allows a single author." >&2
+  exit 1
+fi

@@ -1,0 +1,30 @@
+# Fails if any commit credits a co-author (for example an AI assistant).
+# The repository owner is the only author of every commit.
+name: authorship
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  no-co-authors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check commit messages for Co-authored-by lines
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          else
+            range="HEAD"
+          fi
+          found=$(git log --format='%h %s%n%b' "$range" | grep -iE '^[[:space:]]*co-authored-by:' || true)
+          if [ -n "$found" ]; then
+            echo "Commits must have a single author. Found:"
+            git log --format='%h %s' --grep='co-authored-by' -i "$range"
+            exit 1
+          fi
+          echo "No co-author lines found."
