@@ -11,6 +11,7 @@ from app.modules.rules.router import router as rules_router
 from app.modules.salary.router import router as salary_router
 from app.modules.splits.router import router as splits_router
 from app.modules.kyc.router import router as kyc_router
+from app.modules.transactions.router import router as transactions_router
 
 
 logging.basicConfig(
@@ -27,6 +28,7 @@ app.include_router(rules_router)
 app.include_router(salary_router)
 app.include_router(splits_router)
 app.include_router(kyc_router)
+app.include_router(transactions_router)
 
 @app.get("/health", summary="Checks the server")
 def health():

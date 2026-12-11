@@ -98,6 +98,10 @@ endpoints need a `Bearer` token from `/auth/login`. Money is always in kobo
 | GET | `/splits` | My split runs, newest first |
 | GET | `/splits/{id}` | One split run with each rule's result |
 | GET | `/kyc` | My verification status, next step and limits |
+| GET | `/balances` | Salary account, wallets, and payouts still in progress |
+| GET | `/transactions` | History, newest first. `page`, `page_size` (max 100), `type` (`salary_received` or `split_allocation`) |
+| GET | `/transactions/{reference}/receipt` | Receipt for one transaction |
+| GET | `/statements.csv?start=&end=` | CSV statement for a date range, with a net-change total |
 | POST | `/kyc/verify` | Verify my BVN or NIN with a selfie (Dojah) |
 
 ## Salary pay-in
@@ -150,6 +154,12 @@ Until a user is approved (enforced in the backend, for splits and previews):
 
 Sandbox test numbers: NIN `70123456789`, BVN `22222222222`. Any other number
 is rejected.
+
+## History, balances and statements
+
+All of these read the ledger directly, so balances, history, receipts and
+statements always agree. Balances are never stored; they are the sum of
+ledger entries.
 
 ## How the split works
 
