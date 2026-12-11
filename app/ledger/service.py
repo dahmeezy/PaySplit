@@ -1,4 +1,6 @@
 EXTERNAL_ACCOUNT_ID = "00000000-0000-0000-0000-000000000001"
+# Money for beneficiaries waits here until the transfer finishes (migration 006).
+PAYOUTS_IN_TRANSIT_ACCOUNT_ID = "00000000-0000-0000-0000-000000000002"
 
 
 class LedgerError(Exception):

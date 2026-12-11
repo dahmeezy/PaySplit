@@ -53,8 +53,9 @@ def get_or_create_salary_account(conn, user_id: str):
         return cur.fetchone()
 
 
-def record_pay_in(conn, account_number: str, reference: str, amount: int, currency: str) -> str:
-    """Records a salary pay-in once. Returns "recorded", "duplicate" or "unknown_account"."""
+def record_pay_in(conn, account_number: str, reference: str, amount: int, currency: str):
+    """Records a salary pay-in once. Returns (result, pay_in_id, user_id) where result is
+    "recorded", "duplicate" or "unknown_account"."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT id, user_id, ledger_account_id FROM salary_accounts WHERE account_number = %s",
@@ -62,7 +63,7 @@ def record_pay_in(conn, account_number: str, reference: str, amount: int, curren
         )
         row = cur.fetchone()
         if row is None:
-            return "unknown_account"
+            return "unknown_account", None, None
         salary_account_id, user_id, ledger_account_id = row
 
         # The ledger reference is unique, so the same provider event posts only once.
@@ -73,11 +74,12 @@ def record_pay_in(conn, account_number: str, reference: str, amount: int, curren
             [(EXTERNAL_ACCOUNT_ID, -amount), (ledger_account_id, amount)],
         )
         if not created:
-            return "duplicate"
+            return "duplicate", None, None
 
         cur.execute(
             "INSERT INTO pay_ins (user_id, salary_account_id, provider, provider_reference, "
-            "amount, currency, ledger_transaction_id) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            "amount, currency, ledger_transaction_id) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
             (user_id, salary_account_id, "paystack", reference, amount, currency, transaction_id),
         )
-    return "recorded"
+        pay_in_id = cur.fetchone()[0]
+    return "recorded", str(pay_in_id), str(user_id)

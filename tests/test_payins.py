@@ -69,15 +69,17 @@ def test_salary_account_is_created_once(conn, account):
 
 
 def test_pay_in_credits_the_salary_account(conn, account):
-    result = record_pay_in(conn, account["number"], f"ref-{uuid.uuid4()}", 50_000_000, "NGN")
+    result, pay_in_id, user_id = record_pay_in(conn, account["number"], f"ref-{uuid.uuid4()}", 50_000_000, "NGN")
     assert result == "recorded"
+    assert pay_in_id is not None
+    assert user_id == account["user_id"]
     assert get_balance(conn, account["ledger"]) == 50_000_000
 
 
 def test_same_pay_in_twice_is_recorded_once(conn, account):
     reference = f"ref-{uuid.uuid4()}"
-    assert record_pay_in(conn, account["number"], reference, 1_000, "NGN") == "recorded"
-    assert record_pay_in(conn, account["number"], reference, 1_000, "NGN") == "duplicate"
+    assert record_pay_in(conn, account["number"], reference, 1_000, "NGN")[0] == "recorded"
+    assert record_pay_in(conn, account["number"], reference, 1_000, "NGN")[0] == "duplicate"
     assert get_balance(conn, account["ledger"]) == 1_000
     count = conn.execute(
         "SELECT COUNT(*) FROM pay_ins WHERE provider_reference = %s", (reference,)
@@ -86,4 +88,4 @@ def test_same_pay_in_twice_is_recorded_once(conn, account):
 
 
 def test_unknown_account_number_records_nothing(conn):
-    assert record_pay_in(conn, "0000000000", f"ref-{uuid.uuid4()}", 1_000, "NGN") == "unknown_account"
+    assert record_pay_in(conn, "0000000000", f"ref-{uuid.uuid4()}", 1_000, "NGN")[0] == "unknown_account"

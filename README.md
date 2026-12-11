@@ -5,8 +5,9 @@ incoming salary into savings and transfers to other people, based on rules
 the user defines. Built as the Talent Nation backend assessment.
 
 **Status:** work in progress. Done so far: health check, auth, double-entry
-ledger, wallets, beneficiaries, split rules, the split engine, and a salary
-account that receives signed pay-in events.
+ledger, wallets, beneficiaries, split rules, the split engine, a salary
+account that receives signed pay-in events, and split execution (automatic
+and Run now).
 
 ## Tech stack
 
@@ -90,6 +91,9 @@ endpoints need a `Bearer` token from `/auth/login`. Money is always in kobo
 | POST | `/salary-account` | Create my salary account (returns the existing one if already created) |
 | GET | `/salary-account` | My salary account number and balance |
 | POST | `/webhooks/paystack` | Paystack events. No login, but the `x-paystack-signature` must be valid |
+| POST | `/splits/run-now` | Split the oldest salary not yet split (or a given `pay_in_id`) |
+| GET | `/splits` | My split runs, newest first |
+| GET | `/splits/{id}` | One split run with each rule's result |
 
 ## Salary pay-in
 
@@ -107,6 +111,22 @@ To send a test pay-in (the server must be running):
 ```bash
 uv run python scripts/send_test_payin.py ACCOUNT_NUMBER AMOUNT_IN_KOBO [REFERENCE]
 ```
+
+## Split execution
+
+- When a pay-in arrives and the user has rules, it is split automatically.
+  If the user has no rules yet, the salary waits and `POST /splits/run-now`
+  splits it later. Runs record whether they were `automatic` or `manual`.
+- Each pay-in can be split only once. The database enforces this with a
+  unique `pay_in_id` on `split_runs`, and the salary account row is locked
+  while a run is in progress.
+- Money moves only through the ledger, in one database transaction per run:
+  - wallet rules move money from the salary account to the wallet
+    (line status `successful`);
+  - beneficiary rules move money to a "payouts in transit" account (line
+    status `pending`) until the transfer to the beneficiary finishes.
+- Each line keeps a copy of its rule, so history stays correct if the rule
+  is later edited or deleted.
 
 ## How the split works
 

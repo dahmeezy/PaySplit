@@ -7,6 +7,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.database import get_connection
 from app.ledger.service import get_balance
 from app.modules.auth.deps import get_current_user
+from app.modules.splits.service import run_split, user_has_rules
 from app.modules.salary.service import (
     get_or_create_salary_account,
     record_pay_in,
@@ -50,8 +51,23 @@ def get_salary_account(user: dict = Depends(get_current_user)):
 
 
 def _record(account_number, reference, amount, currency):
+    # 1. Save the pay-in. This commits on its own, so salary is never lost.
     with get_connection() as conn:
-        return record_pay_in(conn, account_number, reference, amount, currency)
+        result, pay_in_id, user_id = record_pay_in(conn, account_number, reference, amount, currency)
+    if result != "recorded":
+        return {"status": result}
+
+    # 2. Split it automatically if the user has rules. If this fails, the salary
+    #    stays in the salary account and the user can use Run now.
+    try:
+        with get_connection() as conn:
+            if not user_has_rules(conn, user_id):
+                return {"status": result, "split": "waiting_for_rules"}
+            run_id = run_split(conn, user_id, pay_in_id, "automatic")
+        return {"status": result, "split_id": run_id}
+    except Exception:
+        logger.exception("Automatic split failed for pay-in %s", reference)
+        return {"status": result, "split": "failed_to_start"}
 
 
 @router.post("/webhooks/paystack", summary="Paystack events (signature checked)")
@@ -75,7 +91,7 @@ async def paystack_webhook(request: Request):
     if type(amount) is not int or amount <= 0 or currency != "NGN" or not reference:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported amount or currency")
 
-    result = await run_in_threadpool(_record, account_number, reference, amount, currency)
-    logger.info("Paystack pay-in %s: %s", reference, result)
+    outcome = await run_in_threadpool(_record, account_number, reference, amount, currency)
+    logger.info("Paystack pay-in %s: %s", reference, outcome)
     # Always 200 for a valid, signed event, so Paystack does not keep retrying.
-    return {"status": result}
+    return outcome
