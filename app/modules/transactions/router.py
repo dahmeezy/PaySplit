@@ -28,6 +28,8 @@ def _type(reference):
         return "salary_received"
     if reference.startswith("split:"):
         return "split_allocation"
+    if reference.startswith("transfer:"):
+        return "transfer_refund"  # only refunds touch the user's own accounts
     return "other"
 
 
@@ -71,10 +73,11 @@ def balances(user: dict = Depends(get_current_user)):
 def transactions(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    type: str | None = Query(None, pattern="^(salary_received|split_allocation)$"),
+    type: str | None = Query(None, pattern="^(salary_received|split_allocation|transfer_refund)$"),
     user: dict = Depends(get_current_user),
 ):
-    prefix = {"salary_received": "payin:%", "split_allocation": "split:%", None: "%"}[type]
+    prefix = {"salary_received": "payin:%", "split_allocation": "split:%",
+              "transfer_refund": "transfer:%", None: "%"}[type]
     with get_connection() as conn:
         total = conn.execute(
             "SELECT COUNT(*) FROM ledger_entries e JOIN ledger_accounts a ON a.id = e.account_id "

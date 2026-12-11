@@ -9,6 +9,7 @@ from app.ledger.service import get_balance
 from app.modules.auth.deps import get_current_user
 from app.modules.notifications.service import notify_split_completed
 from app.modules.splits.service import run_split, user_has_rules
+from app.modules.transfers.service import handle_transfer_event, send_queued_transfers
 from app.modules.salary.service import (
     get_or_create_salary_account,
     record_pay_in,
@@ -16,6 +17,7 @@ from app.modules.salary.service import (
 )
 
 router = APIRouter(tags=["salary"])
+TRANSFER_EVENTS = ("transfer.success", "transfer.failed", "transfer.reversed")
 logger = logging.getLogger(__name__)
 
 
@@ -68,6 +70,7 @@ def _record(account_number, reference, amount, currency):
     except Exception:
         logger.exception("Automatic split failed for pay-in %s", reference)
         return {"status": result, "split": "failed_to_start"}
+    send_queued_transfers(run_id)
     notify_split_completed(user_id, run_id)
     return {"status": result, "split_id": run_id}
 
@@ -80,6 +83,16 @@ async def paystack_webhook(request: Request):
 
     try:
         event = json.loads(body)
+        if event.get("event") in TRANSFER_EVENTS:
+            transfer_reference = str(event["data"]["reference"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed event")
+    if event.get("event") in TRANSFER_EVENTS:
+        result = await run_in_threadpool(handle_transfer_event, event["event"], transfer_reference)
+        logger.info("Paystack %s %s: %s", event["event"], transfer_reference, result)
+        return {"status": result}
+
+    try:
         if event.get("event") != "charge.success":
             return {"status": "ignored"}
         data = event["data"]

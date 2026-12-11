@@ -36,3 +36,9 @@ MAILTRAP_SMTP_PORT = int(os.getenv("MAILTRAP_SMTP_PORT") or 2525)
 MAILTRAP_SMTP_USER = os.getenv("MAILTRAP_SMTP_USER") or ""
 MAILTRAP_SMTP_PASSWORD = os.getenv("MAILTRAP_SMTP_PASSWORD") or ""
 EMAIL_FROM = os.getenv("EMAIL_FROM") or "PaySplit <no-reply@paysplit.test>"
+
+# Paystack test mode has no money to send and our test business cannot create
+# transfer recipients. When true, transfers are not sent to Paystack: they stay
+# "processing" until a signed transfer.success / transfer.failed webhook arrives
+# (see scripts/send_test_transfer_event.py). Default false = real Paystack calls.
+PAYSTACK_TRANSFERS_SIMULATED = os.getenv("PAYSTACK_TRANSFERS_SIMULATED", "").lower() == "true"

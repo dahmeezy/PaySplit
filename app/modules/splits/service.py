@@ -1,6 +1,7 @@
 from app.core.config import UNVERIFIED_SPLIT_LIMIT
 from app.engine.split import ALLOCATED, Rule, overall_status, split
 from app.ledger.service import PAYOUTS_IN_TRANSIT_ACCOUNT_ID, get_balance, post_transaction
+from app.modules.transfers.service import queue_transfer
 
 
 class SplitRunError(Exception):
@@ -93,7 +94,7 @@ def run_split(conn, user_id, pay_in_id, trigger) -> str:
                 if wallet_id is not None:
                     destination, status = wallet_ledger_id, "successful"
                 else:
-                    # Paid out by a Paystack transfer later (step 4).
+                    # Waits in transit until the Paystack transfer finishes.
                     destination, status = PAYOUTS_IN_TRANSIT_ACCOUNT_ID, "pending"
                 transaction_id, _ = post_transaction(
                     conn,
@@ -107,10 +108,14 @@ def run_split(conn, user_id, pay_in_id, trigger) -> str:
             cur.execute(
                 "INSERT INTO split_run_lines (run_id, rule_id, label, kind, value, priority, "
                 "wallet_id, beneficiary_id, requested, available, allocated, status, reason, "
-                "ledger_transaction_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "ledger_transaction_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "RETURNING id",
                 (run_id, line.rule_id, label, kind, value, priority, wallet_id, beneficiary_id,
                  line.requested, line.available, line.allocated, status, line.reason, transaction_id),
             )
+            line_id = cur.fetchone()[0]
+            if status == "pending":
+                queue_transfer(conn, user_id, line_id, beneficiary_id, line.allocated)
 
         cur.execute(
             "UPDATE split_runs SET status = %s WHERE id = %s",

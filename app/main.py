@@ -13,6 +13,7 @@ from app.modules.splits.router import router as splits_router
 from app.modules.kyc.router import router as kyc_router
 from app.modules.transactions.router import router as transactions_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.transfers.router import router as transfers_router
 
 
 logging.basicConfig(
@@ -31,6 +32,7 @@ app.include_router(splits_router)
 app.include_router(kyc_router)
 app.include_router(transactions_router)
 app.include_router(notifications_router)
+app.include_router(transfers_router)
 
 @app.get("/health", summary="Checks the server")
 def health():
