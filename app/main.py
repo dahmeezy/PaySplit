@@ -21,7 +21,18 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 
-app = FastAPI()
+app = FastAPI(
+    title="PaySplit API",
+    version="1.0.0",
+    description=(
+        "Splits a user's salary into savings wallets and payouts to beneficiaries, "
+        "using rules the user defines.\n\n"
+        "- **Auth:** get a token from `POST /auth/login` and send it as `Authorization: Bearer <token>`.\n"
+        "- **Money** is always an integer in **kobo** (100 kobo = 1 naira).\n"
+        "- **Percentages** are in **basis points** (100 = 1%, 10000 = 100%).\n"
+        "- `POST /webhooks/paystack` needs no login, but its `x-paystack-signature` must be valid."
+    ),
+)
 
 app.include_router(auth_router)
 app.include_router(wallets_router)
