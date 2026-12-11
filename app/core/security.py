@@ -4,7 +4,7 @@ import jwt
 from jwt.exceptions import InvalidTokenError
 
 from app.core.config import SECRET_KEY
-from app.core.config import ALGORITHM
+from app.core.config import ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES
 
 password_hasher= PasswordHash.recommended()
 
@@ -16,7 +16,7 @@ def verify_password(plain_password:str, hashed_password:str) -> bool:
     return password_hasher.verify(plain_password, hashed_password)
 
 # Create a JWT token with user ID and expiry
-def create_access_token(user_id: str | int, expires_delta: timedelta = timedelta(minutes=60)) -> str:
+def create_access_token(user_id: str | int, expires_delta: timedelta = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)) -> str:
     expire = datetime.now(timezone.utc) + expires_delta
     payload = {
         "sub": str(user_id),  # "sub" (subject) is the standard JWT claim for user ID
