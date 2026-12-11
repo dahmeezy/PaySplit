@@ -6,8 +6,8 @@ the user defines. Built as the Talent Nation backend assessment.
 
 ## Live API
 
-- **Base URL:** https://api-production-a2bd3dac.up.railway.app
-- **Interactive docs:** https://api-production-a2bd3dac.up.railway.app/docs
+- **Base URL:** https://paysplitapp.up.railway.app
+- **Interactive docs:** https://paysplitapp.up.railway.app/docs
 - **OpenAPI specification:** [`docs/openapi.json`](docs/openapi.json)
 - **Postman collection:** [`docs/PaySplit.postman_collection.json`](docs/PaySplit.postman_collection.json).
   Import it, set the `paystackSecret` collection variable to your Paystack

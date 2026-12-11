@@ -6,7 +6,7 @@ Usage:
 import json
 import pathlib
 
-LIVE_URL = "https://api-production-a2bd3dac.up.railway.app"
+LIVE_URL = "https://paysplitapp.up.railway.app"
 OUT = pathlib.Path(__file__).resolve().parent.parent / "docs" / "PaySplit.postman_collection.json"
 
 # Signs a webhook body exactly as Paystack does (HMAC-SHA512 of the raw body).

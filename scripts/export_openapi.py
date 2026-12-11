@@ -11,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from app.main import app  # noqa: E402
 
-LIVE_URL = "https://api-production-a2bd3dac.up.railway.app"
+LIVE_URL = "https://paysplitapp.up.railway.app"
 
 spec = app.openapi()
 spec["servers"] = [

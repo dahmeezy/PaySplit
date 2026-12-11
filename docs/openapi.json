@@ -1699,7 +1699,7 @@
   },
   "servers": [
     {
-      "url": "https://api-production-a2bd3dac.up.railway.app",
+      "url": "https://paysplitapp.up.railway.app",
       "description": "Live (Railway)"
     },
     {

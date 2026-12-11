@@ -17,7 +17,7 @@
   "variable": [
     {
       "key": "baseUrl",
-      "value": "https://api-production-a2bd3dac.up.railway.app"
+      "value": "https://paysplitapp.up.railway.app"
     },
     {
       "key": "email",
