@@ -53,7 +53,11 @@ cp .env.example .env
 | `DOJAH_BASE_URL` | Default `https://sandbox.dojah.io` |
 | `UNVERIFIED_SPLIT_LIMIT` | Most a split can allocate (kobo) before KYC is approved. Default 5000000 (50,000 naira) |
 | `SCHEDULER_TOKEN` | Long random secret for `POST /splits/scheduler/run`. Empty = scheduler off |
-| `DEBUG`        | Set to `true` only locally: logs password reset tokens, since email is not wired up yet |
+| `PAYSTACK_TRANSFERS_SIMULATED` | `true` = do not call Paystack for transfers; finish them with `scripts/send_test_transfer_event.py`. Default `false` |
+| `MAILTRAP_SMTP_USER`, `MAILTRAP_SMTP_PASSWORD` | Mailtrap **email sandbox** SMTP credentials (Sandboxes > your sandbox > Integration > SMTP). Empty = emails skipped |
+| `MAILTRAP_SMTP_HOST`, `MAILTRAP_SMTP_PORT` | Default `sandbox.smtp.mailtrap.io` and `2525` |
+| `EMAIL_FROM` | Default `PaySplit <no-reply@paysplit.test>` |
+| `DEBUG`        | Set to `true` only locally: logs password reset tokens, since the reset email is not wired up yet |
 
 `.env` is ignored by Git. Never commit real credentials.
 
@@ -101,10 +105,12 @@ endpoints need a `Bearer` token from `/auth/login`. Money is always in kobo
 | POST | `/splits/scheduler/run` | Scheduled job (cron only). Needs the `X-Scheduler-Token` header |
 | GET | `/kyc` | My verification status, next step and limits |
 | GET | `/balances` | Salary account, wallets, and payouts still in progress |
-| GET | `/transactions` | History, newest first. `page`, `page_size` (max 100), `type` (`salary_received` or `split_allocation`) |
+| GET | `/transactions` | History, newest first. `page`, `page_size` (max 100), `type` (`salary_received`, `split_allocation` or `transfer_refund`) |
 | GET | `/transactions/{reference}/receipt` | Receipt for one transaction |
 | GET | `/statements.csv?start=&end=` | CSV statement for a date range, with a net-change total |
 | POST | `/kyc/verify` | Verify my BVN or NIN with a selfie (Dojah) |
+| GET | `/transfers` | My payouts to beneficiaries and their status |
+| GET | `/notifications` | My notifications (also sent by email), newest first |
 
 ## Salary pay-in
 
@@ -139,6 +145,48 @@ uv run python scripts/send_test_payin.py ACCOUNT_NUMBER AMOUNT_IN_KOBO [REFERENC
 - Each line keeps a copy of its rule, so history stays correct if the rule
   is later edited or deleted.
 
+## Transfers to beneficiaries (Paystack)
+
+After a split commits, each beneficiary line becomes one transfer, sent with
+Paystack's transfer API (`app/payments/paystack.py` is the only code that
+calls it). A transfer is `queued`, then `processing`, then `successful` or
+`failed`. A beneficiary is never paid twice:
+
+1. One split line can create only one transfer (unique in the database), with
+   one fixed reference. Paystack refuses a second transfer with the same
+   reference, so it works as the idempotency key.
+2. A transfer is marked `processing` (and committed) before Paystack is
+   called, and only `queued` transfers are ever sent.
+3. If Paystack times out or errors, the result is unknown, so the transfer is
+   not sent again. The scheduler later asks Paystack (verify by reference) and
+   only re-queues it if Paystack has never seen that reference.
+4. Paystack's `transfer.success`, `transfer.failed` and `transfer.reversed`
+   webhooks (signature checked) finish a transfer exactly once.
+
+Money: the split moved the amount into "payouts in transit". On success it
+leaves to the beneficiary; on failure it is refunded to the salary account
+and the user gets a "transfer failed" email. Transfers wait in `queued` while
+the user's KYC is not approved.
+
+**Sandbox limits.** Our Paystack test business has a balance of 0 and Paystack
+refuses to create transfer recipients ("Sorry, we can't make the transfer to
+this recipient at the moment"), even for accounts that resolve. With real
+calls, transfers therefore fail and are refunded, which shows the failure
+path. To show the success path, set `PAYSTACK_TRANSFERS_SIMULATED=true`:
+transfers then wait in `processing` and you play Paystack's webhook:
+
+```bash
+uv run python scripts/send_test_transfer_event.py REFERENCE success   # or failed
+```
+
+## Notifications and emails
+
+A completed split, a failed transfer and a verification result each create a
+notification (`GET /notifications`) and an email, sent over SMTP to the
+Mailtrap email sandbox (`app/notifications/email.py`). Notifications are sent
+after the money transaction commits, and a failed email is logged and never
+undoes or blocks a payment.
+
 ## Verification (KYC) and limits
 
 `POST /kyc/verify` takes `id_type` (`bvn` or `nin`), the 11-digit number and a
@@ -169,6 +217,8 @@ ledger entries.
 hour. It splits any salary pay-in still waiting, for example one that arrived
 before the user had rules, so a missed run is picked up on the next one. It is
 safe to run any number of times, because a pay-in can only be split once.
+It also sends transfers still queued and checks transfers stuck in
+`processing` with Paystack.
 Set the repository secrets `PAYSPLIT_URL` and `SCHEDULER_TOKEN` on GitHub.
 
 ## How the split works
@@ -195,10 +245,13 @@ app/
   engine/split.py      # the split engine: pure function, no database or HTTP
   ledger/service.py    # the only code that writes money rows (double-entry)
   kyc/dojah.py         # the only code that talks to Dojah
-  modules/             # one router per feature: auth, wallets, beneficiaries, rules, salary, splits, kyc
+  payments/paystack.py # the only code that calls the Paystack API
+  notifications/email.py  # the only code that sends email
+  modules/             # one folder per feature: auth, wallets, beneficiaries, rules, salary,
+                       # splits, kyc, transactions, transfers, notifications
 migrations/            # plain SQL files, run in order
-scripts/               # send_test_payin.py: signed test pay-in
-tests/                 # pytest for the engine, ledger, pay-ins, splits and KYC
+scripts/               # signed test events: send_test_payin.py, send_test_transfer_event.py
+tests/                 # pytest for the engine, ledger, pay-ins, splits, KYC, transfers and emails
 ```
 
 ## Running tests
@@ -223,3 +276,9 @@ migrations applied. They roll back everything they write.
   rejects `match: false`, which is covered by unit tests.
 - Liveness uses Dojah's selfie-to-ID face match in the same request, not a
   separate video liveness check.
+- Real Paystack test transfers cannot succeed on our test business (no
+  balance, recipients refused), so a successful payout is shown in simulated
+  mode with a signed webhook. Moving money into savings wallets happens in the
+  PaySplit ledger, not through Paystack.
+- The password reset email is not sent yet; the reset token is only logged
+  when `DEBUG=true`.
