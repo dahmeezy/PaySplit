@@ -4,11 +4,12 @@ Backend for PaySplit, a fintech app that automatically splits a user's
 incoming salary into savings and transfers to other people, based on rules
 the user defines. Built as the Talent Nation backend assessment.
 
-**Status:** work in progress. Currently done: project setup and health check.
+**Status:** work in progress. Done so far: health check, auth, double-entry
+ledger, wallets, beneficiaries, split rules and the split engine.
 
 ## Tech stack
 
-- Python [version, see pyproject.toml]
+- Python 3.14+
 - FastAPI
 - PostgreSQL via psycopg
 - uv for dependency management
@@ -17,7 +18,7 @@ the user defines. Built as the Talent Nation backend assessment.
 
 ### 1. Prerequisites
 
-- Python [version]
+- Python 3.14+
 - [uv](https://docs.astral.sh/uv/)
 - A running PostgreSQL database (local or hosted)
 
@@ -42,10 +43,19 @@ cp .env.example .env
 | Variable       | Description                                   |
 | -------------- | --------------------------------------------- |
 | `DATABASE_URL` | PostgreSQL connection string for your database |
+| `SECRET_KEY`   | Secret used to sign login tokens (required) |
+| `ALGORITHM`    | JWT signing algorithm (default `HS256`) |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Login token lifetime in minutes (default 60) |
+| `DEBUG`        | Set to `true` only locally: logs password reset tokens, since email is not wired up yet |
 
 `.env` is ignored by Git. Never commit real credentials.
 
-### 4. Run the server
+### 4. Create the database tables
+
+Run the files in `migrations/` in number order (001, 002, ...) against your
+database, for example in pgAdmin's query tool.
+
+### 5. Run the server
 
 ```bash
 uv run python -m fastapi dev app/main.py
@@ -56,17 +66,63 @@ The API runs at `http://127.0.0.1:8000`. Interactive docs are at
 
 ## Endpoints
 
-| Method | Path      | Description                                     |
-| ------ | --------- | ----------------------------------------------- |
-| GET    | `/health` | Returns 200 if the server and database are up, 503 if the database is unreachable |
+All endpoints except `/health` and the auth signup, login and password
+endpoints need a `Bearer` token from `/auth/login`. Money is always in kobo
+(integers). Percentages are in basis points (100 = 1%).
+
+| Method | Path | Description |
+| ------ | ---- | ----------- |
+| GET | `/health` | 200 if the server and database are up, 503 if the database is unreachable |
+| POST | `/auth/signup` | Create an account |
+| POST | `/auth/login` | Get an access token |
+| GET | `/auth/me` | The logged-in user |
+| POST | `/auth/forgot-password` | Start a password reset |
+| POST | `/auth/reset-password` | Set a new password with a reset token |
+| POST, GET | `/wallets` | Create or list wallets (with balances) |
+| GET, PUT, DELETE | `/wallets/{id}` | One wallet |
+| POST, GET | `/beneficiaries` | Create or list beneficiaries (account numbers masked) |
+| GET, PUT, DELETE | `/beneficiaries/{id}` | One beneficiary |
+| POST, GET | `/rules` | Create or list split rules (listed in run order) |
+| GET, PUT, DELETE | `/rules/{id}` | One split rule |
+| GET | `/rules/preview?income=` | Show how a salary would be split, without moving money |
+
+## How the split works
+
+- Each rule sends a **fixed amount** or a **percentage** to one wallet or
+  beneficiary. A wallet or beneficiary can have only one rule.
+- Rules run by **priority** (1 first, 10 last). Equal priorities run in the
+  order the rules were created.
+- Percentages are always worked out on the **original salary**, rounded down
+  to the nearest kobo.
+- If the money left cannot cover a rule in full, that rule is **skipped**
+  (`insufficient_funds`) and the next rule still runs. Nothing is part-paid.
+- Whatever is left stays in the salary account.
+- The split status is `successful` (all rules paid), `partially_completed`
+  (some paid, some skipped or failed), `failed` (nothing paid) or `pending`
+  (waiting on a transfer).
 
 ## Project structure
 
 ```
 app/
-  main.py        # app entry point and routes
-  core/
-    config.py    # reads environment variables
-    database.py  # database connection and health check
-    security.py  # (coming soon)
+  main.py              # app entry point and router registration
+  core/                # config, database connection, password hashing and JWT
+  engine/split.py      # the split engine: pure function, no database or HTTP
+  ledger/service.py    # the only code that writes money rows (double-entry)
+  modules/             # one router per feature: auth, wallets, beneficiaries, rules
+migrations/            # plain SQL files, run in order
+tests/                 # pytest for the engine and the ledger
 ```
+
+## Running tests
+
+```bash
+uv run pytest
+```
+
+The ledger tests need `DATABASE_URL` to point at a database with the
+migrations applied. They roll back everything they write.
+
+## Known gaps
+
+- Split rules cannot be paused or resumed yet. Every saved rule is active.
