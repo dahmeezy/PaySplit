@@ -1,7 +1,22 @@
 from dataclasses import dataclass
+from datetime import datetime
 
 BASIS_POINTS_TOTAL = 10_000
-VALID_KINDS = {"fixed", "percent", "remainder"}
+VALID_KINDS = {"fixed", "percent"}
+
+# Line statuses
+ALLOCATED = "allocated"
+SKIPPED = "skipped"
+
+# Skip reasons
+INSUFFICIENT_FUNDS = "insufficient_funds"
+ZERO_AMOUNT = "zero_amount"
+
+# Overall split statuses
+SUCCESSFUL = "successful"
+PARTIALLY_COMPLETED = "partially_completed"
+FAILED = "failed"
+PENDING = "pending"
 
 
 class SplitError(Exception):
@@ -10,62 +25,81 @@ class SplitError(Exception):
 
 @dataclass(frozen=True)
 class Rule:
-    destination_id: str
-    kind: str  # "fixed" | "percent" | "remainder"
-    value: int  # kobo for fixed, basis points for percent, ignored for remainder
+    rule_id: str
+    kind: str  # "fixed" | "percent"
+    value: int  # kobo for fixed, basis points for percent
+    priority: int  # 1 is highest, 10 is lowest
+    created_at: datetime  # breaks ties: earlier rule runs first
 
 
 @dataclass(frozen=True)
-class Allocation:
-    destination_id: str
-    amount: int  # kobo
+class Line:
+    rule_id: str
+    priority: int
+    requested: int  # kobo the rule asked for
+    available: int  # kobo left when this rule's turn came
+    allocated: int  # kobo actually given (0 if skipped)
+    status: str  # "allocated" | "skipped"
+    reason: str | None  # why it was skipped
 
 
 @dataclass(frozen=True)
 class SplitResult:
-    allocations: list[Allocation]
-    unallocated: int  # kobo left over when there is no remainder rule
+    income: int
+    lines: list[Line]
+    total_allocated: int
+    remaining: int  # stays in the salary collection account
+    status: str
+
+
+def overall_status(line_statuses: list[str]) -> str:
+    """Status of the whole split from the status of each line.
+    Line statuses can be "allocated"/"successful", "skipped", "failed" or "pending"."""
+    if PENDING in line_statuses:
+        return PENDING
+    succeeded = sum(1 for s in line_statuses if s in (ALLOCATED, SUCCESSFUL))
+    if succeeded == 0:
+        return FAILED
+    if succeeded == len(line_statuses):
+        return SUCCESSFUL
+    return PARTIALLY_COMPLETED
 
 
 def split(income: int, rules: list[Rule]) -> SplitResult:
     if income < 0:
         raise SplitError("Income cannot be negative")
-
-    remainder_rules = [r for r in rules if r.kind == "remainder"]
-    if len(remainder_rules) > 1:
-        raise SplitError("Only one remainder rule is allowed")
-
-    total_percent = 0
     for rule in rules:
         if rule.kind not in VALID_KINDS:
             raise SplitError(f"Unknown rule kind: {rule.kind}")
-        if rule.kind != "remainder" and rule.value < 0:
+        if rule.value < 0:
             raise SplitError("Rule values cannot be negative")
-        if rule.kind == "percent":
-            total_percent += rule.value
-    if total_percent > BASIS_POINTS_TOTAL:
-        raise SplitError("Percentage rules add up to more than 100%")
 
-    allocations: list[Allocation] = []
-    total = 0
-    for rule in rules:
+    ordered = sorted(rules, key=lambda r: (r.priority, r.created_at))
+
+    lines: list[Line] = []
+    available = income
+    for rule in ordered:
         if rule.kind == "fixed":
-            amount = rule.value
-        elif rule.kind == "percent":
-            amount = income * rule.value // BASIS_POINTS_TOTAL
+            requested = rule.value
         else:
-            continue
-        allocations.append(Allocation(rule.destination_id, amount))
-        total += amount
+            # Always on the original income, rounded down.
+            requested = income * rule.value // BASIS_POINTS_TOTAL
 
-    if total > income:
-        raise SplitError("Rules add up to more than the income")
+        if requested == 0:
+            status, reason, allocated = SKIPPED, ZERO_AMOUNT, 0
+        elif requested > available:
+            status, reason, allocated = SKIPPED, INSUFFICIENT_FUNDS, 0
+        else:
+            status, reason, allocated = ALLOCATED, None, requested
 
-    leftover = income - total
-    if remainder_rules:
-        allocations.append(Allocation(remainder_rules[0].destination_id, leftover))
-        unallocated = 0
-    else:
-        unallocated = leftover
+        lines.append(Line(rule.rule_id, rule.priority, requested, available, allocated, status, reason))
+        available -= allocated
 
-    return SplitResult(allocations=allocations, unallocated=unallocated)
+    total_allocated = income - available
+    return SplitResult(
+        income=income,
+        lines=lines,
+        total_allocated=total_allocated,
+        remaining=available,
+        status=overall_status([line.status for line in lines]),
+    )
