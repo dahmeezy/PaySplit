@@ -4,17 +4,45 @@ Backend for PaySplit, a fintech app that automatically splits a user's
 incoming salary into savings and transfers to other people, based on rules
 the user defines. Built as the Talent Nation backend assessment.
 
-**Status:** work in progress. Done so far: health check, auth, double-entry
-ledger, wallets, beneficiaries, split rules, the split engine, a salary
-account that receives signed pay-in events, split execution (automatic and
-Run now), and KYC through the Dojah sandbox with tiered limits.
+## Live API
+
+- **Base URL:** https://api-production-a2bd3dac.up.railway.app
+- **Interactive docs:** https://api-production-a2bd3dac.up.railway.app/docs
+- **OpenAPI specification:** [`docs/openapi.json`](docs/openapi.json)
+- **Postman collection:** [`docs/PaySplit.postman_collection.json`](docs/PaySplit.postman_collection.json).
+  Import it, set the `paystackSecret` collection variable to your Paystack
+  **test** secret key (used only to sign the simulated webhooks), then run the
+  folders top to bottom.
+- **Tool choice:** [`docs/tool-choice.md`](docs/tool-choice.md)
+
+## Approach
+
+- **Ledger first.** Every money movement is a double-entry ledger
+  transaction whose entries add up to zero, posted only by
+  `app/ledger/service.py`. Ledger rows are append-only (a database trigger
+  refuses updates and deletes), every transaction has a unique reference so
+  a retry cannot post twice, and balances are always computed from entries.
+  Amounts are integer kobo, so nothing is lost to rounding.
+- **A pure split engine.** `app/engine/split.py` takes the income and the
+  rules and returns what each rule gets, with no database or HTTP. Rules run
+  by priority; percentages use the original salary, rounded down; a rule
+  that cannot be afforded is skipped with a reason and the next one runs.
+- **Idempotent at every edge.** A pay-in is recorded once per Paystack
+  reference, a salary can be split once (`UNIQUE(pay_in_id)`), a split line
+  creates one transfer with one Paystack reference, and webhooks finish a
+  transfer exactly once.
+- **Providers behind adapters.** Paystack, Dojah and Mailtrap are each
+  called from one module that turns their answers into PaySplit's own terms.
+- **Security.** Every query on user data filters by the logged-in user,
+  webhooks are signature-checked, the scheduler needs a secret token, inputs
+  are validated, account numbers are masked, and BVN/NIN, tokens and
+  passwords are never stored in plain text or logged.
 
 ## Tech stack
 
-- Python 3.14+
-- FastAPI
-- PostgreSQL via psycopg
-- uv for dependency management
+- Python 3.14+, FastAPI, PostgreSQL via psycopg (raw SQL), uv, pytest
+- Sandboxes: Paystack (payments), Dojah (KYC), Mailtrap (email)
+- Hosting: Railway; scheduler: GitHub Actions cron
 
 ## Setup
 
@@ -64,8 +92,16 @@ cp .env.example .env
 
 ### 4. Create the database tables
 
-Run the files in `migrations/` in number order (001, 002, ...) against your
-database, for example in pgAdmin's query tool.
+On a new, empty database, run:
+
+```bash
+uv run python scripts/migrate.py
+```
+
+It applies the files in `migrations/` in number order and records each one,
+so running it again only applies new files (Railway runs it before every
+deploy). You can also run the files by hand in pgAdmin, in number order; in
+that case do not use the script on that database afterwards.
 
 ### 5. Run the server
 
@@ -254,7 +290,10 @@ app/
   modules/             # one folder per feature: auth, wallets, beneficiaries, rules, salary,
                        # splits, kyc, transactions, transfers, notifications
 migrations/            # plain SQL files, run in order
-scripts/               # signed test events: send_test_payin.py, send_test_transfer_event.py
+scripts/               # migrate.py, signed test events (send_test_payin.py,
+                       # send_test_transfer_event.py), export_openapi.py,
+                       # build_postman_collection.py
+docs/                  # openapi.json, Postman collection, tool-choice.md
 tests/                 # pytest for the engine, ledger, pay-ins, splits, KYC, transfers and emails
 ```
 
