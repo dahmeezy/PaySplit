@@ -149,3 +149,26 @@ def test_money_always_reconciles():
         assert result.total_allocated + result.remaining == income
         assert sum(line.allocated for line in result.lines) == result.total_allocated
         assert 0 <= result.total_allocated <= income
+
+
+def test_blocked_rule_is_skipped_and_others_still_run():
+    rules = [rule("mum", "fixed", 500, priority=1), rule("save", "fixed", 300, priority=2)]
+    result = split(1_000, rules, blocked_rule_ids=frozenset({"mum"}))
+    assert (result.lines[0].status, result.lines[0].reason) == ("skipped", "kyc_required")
+    assert result.lines[0].requested == 500
+    assert allocated(result) == {"mum": 0, "save": 300}
+    assert result.status == "partially_completed"
+
+
+def test_limit_skips_rules_that_would_go_over_it():
+    rules = [
+        rule("a", "fixed", 400, priority=1),
+        rule("b", "fixed", 400, priority=2),  # 800 > limit 500
+        rule("c", "fixed", 100, priority=3),  # 500 = limit, still fits
+    ]
+    result = split(1_000, rules, limit=500)
+    assert [(l.status, l.reason) for l in result.lines] == [
+        ("allocated", None), ("skipped", "limit_exceeded"), ("allocated", None),
+    ]
+    assert result.total_allocated == 500
+    assert result.remaining == 500

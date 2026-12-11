@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.core.database import get_connection
 from app.engine.split import Rule, SplitError, split
 from app.modules.auth.deps import get_current_user
+from app.modules.splits.service import kyc_restrictions
 
 router = APIRouter(prefix="/rules", tags=["rules"])
 
@@ -102,14 +103,16 @@ def preview(income: int = Query(ge=0, description="Salary in kobo"), user: dict 
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, kind, value, priority, created_at FROM split_rules "
+                "SELECT id, kind, value, priority, created_at, beneficiary_id FROM split_rules "
                 "WHERE user_id = %s",
                 (user["id"],),
             )
             rows = cur.fetchall()
+        # Same KYC limits as a real split, so the preview never over-promises.
+        blocked, limit = kyc_restrictions(conn, user["id"], [str(r[0]) for r in rows if r[5]])
     rules = [Rule(str(r[0]), r[1], r[2], r[3], r[4]) for r in rows]
     try:
-        result = split(income, rules)
+        result = split(income, rules, blocked, limit)
     except SplitError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     return {

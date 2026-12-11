@@ -11,6 +11,8 @@ SKIPPED = "skipped"
 # Skip reasons
 INSUFFICIENT_FUNDS = "insufficient_funds"
 ZERO_AMOUNT = "zero_amount"
+KYC_REQUIRED = "kyc_required"
+LIMIT_EXCEEDED = "limit_exceeded"
 
 # Overall split statuses
 SUCCESSFUL = "successful"
@@ -65,7 +67,14 @@ def overall_status(line_statuses: list[str]) -> str:
     return PARTIALLY_COMPLETED
 
 
-def split(income: int, rules: list[Rule]) -> SplitResult:
+def split(
+    income: int,
+    rules: list[Rule],
+    blocked_rule_ids: frozenset[str] = frozenset(),
+    limit: int | None = None,
+) -> SplitResult:
+    """blocked_rule_ids: rules that may not run yet (e.g. payouts before KYC).
+    limit: most that may be allocated in this split in total (None = no limit)."""
     if income < 0:
         raise SplitError("Income cannot be negative")
     for rule in rules:
@@ -85,10 +94,15 @@ def split(income: int, rules: list[Rule]) -> SplitResult:
             # Always on the original income, rounded down.
             requested = income * rule.value // BASIS_POINTS_TOTAL
 
-        if requested == 0:
+        allocated_so_far = income - available
+        if rule.rule_id in blocked_rule_ids:
+            status, reason, allocated = SKIPPED, KYC_REQUIRED, 0
+        elif requested == 0:
             status, reason, allocated = SKIPPED, ZERO_AMOUNT, 0
         elif requested > available:
             status, reason, allocated = SKIPPED, INSUFFICIENT_FUNDS, 0
+        elif limit is not None and allocated_so_far + requested > limit:
+            status, reason, allocated = SKIPPED, LIMIT_EXCEEDED, 0
         else:
             status, reason, allocated = ALLOCATED, None, requested
 

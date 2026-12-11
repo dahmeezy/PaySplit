@@ -18,13 +18,19 @@ def conn():
 
 
 @pytest.fixture
-def user(conn):
+def unverified_user(conn):
     user_id = str(conn.execute(
         "INSERT INTO users (email, password_hash) VALUES (%s, 'x') RETURNING id",
         (f"test-{uuid.uuid4()}@example.com",),
     ).fetchone()[0])
     account = get_or_create_salary_account(conn, user_id)
     return {"id": user_id, "number": account[1], "salary_ledger": account[4]}
+
+
+@pytest.fixture
+def user(conn, unverified_user):
+    conn.execute("UPDATE users SET kyc_status = 'approved' WHERE id = %s", (unverified_user["id"],))
+    return unverified_user
 
 
 def add_wallet(conn, user):
@@ -140,3 +146,27 @@ def test_ledger_still_sums_to_zero(conn, user):
     add_rule(conn, user, "percent", 3_333, 1, wallet_id=wallet_id)
     run_split(conn, user["id"], pay(conn, user, 100_001), "automatic")
     assert conn.execute("SELECT SUM(amount) FROM ledger_entries").fetchone()[0] == 0
+
+
+def test_unverified_user_cannot_pay_beneficiaries(conn, unverified_user):
+    user = unverified_user
+    wallet_id, wallet_ledger = add_wallet(conn, user)
+    add_rule(conn, user, "fixed", 300, 1, beneficiary_id=add_beneficiary(conn, user))
+    add_rule(conn, user, "fixed", 200, 2, wallet_id=wallet_id)
+
+    run_id = run_split(conn, user["id"], pay(conn, user, 1_000), "automatic")
+
+    assert lines(conn, run_id) == [("skipped", "kyc_required", 0), ("successful", None, 200)]
+    assert get_balance(conn, wallet_ledger) == 200
+    assert get_balance(conn, user["salary_ledger"]) == 800
+
+
+def test_unverified_user_is_capped_per_split(conn, unverified_user):
+    user = unverified_user
+    wallet_id, wallet_ledger = add_wallet(conn, user)
+    add_rule(conn, user, "fixed", 6_000_000, 1, wallet_id=wallet_id)  # 60,000 naira > 50,000 cap
+
+    run_id = run_split(conn, user["id"], pay(conn, user, 100_000_000), "automatic")
+
+    assert lines(conn, run_id) == [("skipped", "limit_exceeded", 0)]
+    assert get_balance(conn, wallet_ledger) == 0

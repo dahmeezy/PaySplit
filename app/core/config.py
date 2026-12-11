@@ -15,3 +15,12 @@ DEBUG = os.getenv("DEBUG", "").lower() == "true"
 
 # Paystack test secret key. Also used to check webhook signatures.
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY") or ""
+
+# Dojah KYC (sandbox). Keys come from Dojah dashboard > Developers > Configuration.
+DOJAH_APP_ID = os.getenv("DOJAH_APP_ID") or ""
+DOJAH_SECRET_KEY = os.getenv("DOJAH_SECRET_KEY") or ""
+DOJAH_BASE_URL = os.getenv("DOJAH_BASE_URL") or "https://sandbox.dojah.io"
+
+# Tiered limits: until KYC is approved, a split can put at most this much
+# (in kobo) into wallets, and nothing can be paid out to beneficiaries.
+UNVERIFIED_SPLIT_LIMIT = int(os.getenv("UNVERIFIED_SPLIT_LIMIT") or 5_000_000)  # 50,000 naira

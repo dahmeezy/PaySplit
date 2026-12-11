@@ -1,9 +1,19 @@
+from app.core.config import UNVERIFIED_SPLIT_LIMIT
 from app.engine.split import ALLOCATED, Rule, overall_status, split
 from app.ledger.service import PAYOUTS_IN_TRANSIT_ACCOUNT_ID, get_balance, post_transaction
 
 
 class SplitRunError(Exception):
     """The split cannot run. The message is safe to show to the user."""
+
+
+def kyc_restrictions(conn, user_id, beneficiary_rule_ids):
+    """Tiered limits. Until KYC is approved: no beneficiary payouts, and at most
+    UNVERIFIED_SPLIT_LIMIT kobo per split into wallets. Returns (blocked_rule_ids, limit)."""
+    kyc_status = conn.execute("SELECT kyc_status FROM users WHERE id = %s", (user_id,)).fetchone()[0]
+    if kyc_status == "approved":
+        return frozenset(), None
+    return frozenset(beneficiary_rule_ids), UNVERIFIED_SPLIT_LIMIT
 
 
 def user_has_rules(conn, user_id) -> bool:
@@ -58,7 +68,12 @@ def run_split(conn, user_id, pay_in_id, trigger) -> str:
         if not rules:
             raise SplitRunError("You have no split rules")
 
-        result = split(income, [Rule(rid, r[2], r[3], r[4], r[5]) for rid, r in rules.items()])
+        blocked, limit = kyc_restrictions(
+            conn, user_id, [rid for rid, r in rules.items() if r[7] is not None]
+        )
+        result = split(
+            income, [Rule(rid, r[2], r[3], r[4], r[5]) for rid, r in rules.items()], blocked, limit
+        )
 
         cur.execute(
             "INSERT INTO split_runs (user_id, pay_in_id, trigger, income, total_allocated, remaining, status) "
