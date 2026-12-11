@@ -12,3 +12,6 @@ ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES") or 60
 
 # Local development only. Never turn on in a deployed app.
 DEBUG = os.getenv("DEBUG", "").lower() == "true"
+
+# Paystack test secret key. Also used to check webhook signatures.
+PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY") or ""

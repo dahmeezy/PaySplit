@@ -8,6 +8,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.wallets.router import router as wallets_router
 from app.modules.beneficiaries.router import router as beneficiaries_router
 from app.modules.rules.router import router as rules_router
+from app.modules.salary.router import router as salary_router
 
 
 logging.basicConfig(
@@ -21,6 +22,7 @@ app.include_router(auth_router)
 app.include_router(wallets_router)
 app.include_router(beneficiaries_router)
 app.include_router(rules_router)
+app.include_router(salary_router)
 
 @app.get("/health", summary="Checks the server")
 def health():
