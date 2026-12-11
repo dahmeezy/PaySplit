@@ -10,7 +10,7 @@ from app.core.security import  hash_password, verify_password, create_access_tok
 
 from app.modules.auth.deps import get_current_user
 
-from app.core.config import DATABASE_URL
+from app.core.config import DATABASE_URL, DEBUG
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -82,7 +82,9 @@ def forgot_password(body: ForgotPasswordRequest):
                     "VALUES (%s, %s, %s)",
                     (row[0], _hash_token(token), expires_at),
                 )
-                logger.info("Password reset token for %s: %s", body.email, token)
+                # No email sender yet, so the token is only shown in local debug mode.
+                if DEBUG:
+                    logger.info("DEBUG password reset token: %s", token)
 
     return {"message": "If that email is registered, a reset link has been sent."}
 
