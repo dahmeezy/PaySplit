@@ -7,6 +7,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.database import get_connection
 from app.ledger.service import get_balance
 from app.modules.auth.deps import get_current_user
+from app.modules.notifications.service import notify_split_completed
 from app.modules.splits.service import run_split, user_has_rules
 from app.modules.salary.service import (
     get_or_create_salary_account,
@@ -64,10 +65,11 @@ def _record(account_number, reference, amount, currency):
             if not user_has_rules(conn, user_id):
                 return {"status": result, "split": "waiting_for_rules"}
             run_id = run_split(conn, user_id, pay_in_id, "automatic")
-        return {"status": result, "split_id": run_id}
     except Exception:
         logger.exception("Automatic split failed for pay-in %s", reference)
         return {"status": result, "split": "failed_to_start"}
+    notify_split_completed(user_id, run_id)
+    return {"status": result, "split_id": run_id}
 
 
 @router.post("/webhooks/paystack", summary="Paystack events (signature checked)")

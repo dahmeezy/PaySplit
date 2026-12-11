@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from app.core.config import SCHEDULER_TOKEN
 from app.core.database import get_connection
 from app.modules.auth.deps import get_current_user
+from app.modules.notifications.service import notify_split_completed
 from app.modules.splits.scheduler import split_waiting_pay_ins
 from app.modules.splits.service import SplitRunError, oldest_unsplit_pay_in, run_split
 
@@ -75,6 +76,9 @@ def run_now(body: RunNowIn, user: dict = Depends(get_current_user)):
             run_id = run_split(conn, user["id"], pay_in_id, "manual")
         except SplitRunError as e:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    # The split is committed now; notify after, so a failed email cannot undo it.
+    notify_split_completed(user["id"], run_id)
+    with get_connection() as conn:
         return _get_run(conn, run_id, user["id"])
 
 

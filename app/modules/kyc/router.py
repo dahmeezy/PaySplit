@@ -8,6 +8,7 @@ from app.core.database import get_connection
 from app.kyc import dojah
 from app.modules.auth.deps import get_current_user
 from app.modules.kyc.service import get_kyc_status, record_kyc_result
+from app.modules.notifications.service import notify_verification_result
 
 router = APIRouter(prefix="/kyc", tags=["kyc"])
 
@@ -57,6 +58,7 @@ def verify(body: VerifyIn, user: dict = Depends(get_current_user)):
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Verification provider unavailable. Please try again later.",
         )
+    notify_verification_result(user["id"], result, reason)
     out = _status_out(result)
     out["reason"] = reason
     return out

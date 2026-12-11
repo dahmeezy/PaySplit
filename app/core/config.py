@@ -28,3 +28,11 @@ UNVERIFIED_SPLIT_LIMIT = int(os.getenv("UNVERIFIED_SPLIT_LIMIT") or 5_000_000)  
 # Shared secret for POST /scheduler/run (sent by the GitHub Actions cron).
 # Empty means the endpoint is switched off.
 SCHEDULER_TOKEN = os.getenv("SCHEDULER_TOKEN") or ""
+
+# Email through SMTP. Defaults point at Mailtrap's email sandbox, which catches
+# every email in a test inbox. Empty user/password means emails are skipped.
+MAILTRAP_SMTP_HOST = os.getenv("MAILTRAP_SMTP_HOST") or "sandbox.smtp.mailtrap.io"
+MAILTRAP_SMTP_PORT = int(os.getenv("MAILTRAP_SMTP_PORT") or 2525)
+MAILTRAP_SMTP_USER = os.getenv("MAILTRAP_SMTP_USER") or ""
+MAILTRAP_SMTP_PASSWORD = os.getenv("MAILTRAP_SMTP_PASSWORD") or ""
+EMAIL_FROM = os.getenv("EMAIL_FROM") or "PaySplit <no-reply@paysplit.test>"

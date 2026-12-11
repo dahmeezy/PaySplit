@@ -1,6 +1,7 @@
 import logging
 
 from app.core.database import get_connection
+from app.modules.notifications.service import notify_split_completed
 from app.modules.splits.service import SplitRunError, run_split
 
 logger = logging.getLogger(__name__)
@@ -24,8 +25,9 @@ def split_waiting_pay_ins() -> dict:
     for pay_in_id, user_id in waiting:
         try:
             with get_connection() as conn:
-                run_split(conn, str(user_id), str(pay_in_id), "automatic")
+                run_id = run_split(conn, str(user_id), str(pay_in_id), "automatic")
             done += 1
+            notify_split_completed(str(user_id), run_id)
         except SplitRunError:
             pass  # e.g. split by someone else a moment ago
         except Exception:
