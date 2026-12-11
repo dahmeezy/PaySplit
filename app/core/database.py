@@ -13,8 +13,8 @@ def check_db_connection() -> bool:
                cur.execute("SELECT 1;") 
                return cur.fetchone()==(1,)
     except Exception as e:  
-        logger.error("DB connection failed: %s", e)
-        # logger.error({type(e).__name__})
+        # logger.error("DB connection failed: %s", e)
+        logger.error({type(e).__name__})
         return False
 
 def get_connection():
