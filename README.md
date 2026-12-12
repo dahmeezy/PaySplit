@@ -7,6 +7,7 @@
 **Money is handled like money.** Every movement is a double-entry ledger record, amounts are whole kobo, a salary can never be split twice and a beneficiary can never be paid twice.
 
 [![Live API](https://img.shields.io/badge/live-paysplitapp.up.railway.app-2ea44f)](https://paysplitapp.up.railway.app/docs)
+[![Demo video](https://img.shields.io/badge/demo-watch%20on%20YouTube-FF0000?logo=youtube&logoColor=white)](https://youtu.be/SoppuE4Dhik)
 [![Payments: Paystack](https://img.shields.io/badge/payments-Paystack%20test%20mode-0BA4DB)](#how-paystack-is-used)
 [![KYC: Dojah](https://img.shields.io/badge/KYC-Dojah%20sandbox-6C3BD1)](#how-verification-kyc-works)
 [![Email: Mailtrap](https://img.shields.io/badge/email-Mailtrap%20sandbox-22D172)](#notifications-and-emails)
@@ -19,12 +20,13 @@
 ![Railway](https://img.shields.io/badge/Railway-0B0D0E?logo=railway&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
 
-**[What it is](#what-it-is)** · **[Try it](#try-it)** · **[Paystack](#how-paystack-is-used)** · **[KYC](#how-verification-kyc-works)** · **[How it works](#how-it-works)** · **[Money safety](#how-the-money-stays-correct)** · **[Endpoints](#endpoints)** · **[Run it](#run-it-locally)** · **[Known gaps](#known-gaps)**
+**[Demo video](https://youtu.be/SoppuE4Dhik)** · **[What it is](#what-it-is)** · **[Try it](#try-it)** · **[Paystack](#how-paystack-is-used)** · **[KYC](#how-verification-kyc-works)** · **[How it works](#how-it-works)** · **[Money safety](#how-the-money-stays-correct)** · **[Endpoints](#endpoints)** · **[Run it](#run-it-locally)** · **[Known gaps](#known-gaps)**
 
 ---
 
 ## Latest
 
+- **2026-12-12** Demo video of the key flows working end to end: [youtu.be/SoppuE4Dhik](https://youtu.be/SoppuE4Dhik).
 - **2026-12-11** Live on Railway at [paysplitapp.up.railway.app](https://paysplitapp.up.railway.app/docs), with migrations applied automatically on every deploy.
 - **2026-12-11** Paystack transfers to beneficiaries, with idempotent references, webhook handling and automatic refunds on failure.
 - **2026-12-11** Email and in-app notifications for completed splits, failed transfers, verification results and password resets.
